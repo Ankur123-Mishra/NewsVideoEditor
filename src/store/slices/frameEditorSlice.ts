@@ -1,0 +1,162 @@
+import {createSlice, PayloadAction} from '@reduxjs/toolkit';
+import {DEFAULT_FRAME_ID} from '../../frames/frames';
+import type {
+  FrameAspect,
+  FrameClip,
+  FrameEditorState,
+  FrameId,
+  HeadlinePosition,
+  PictureSettings,
+  TransitionId,
+} from '../../types';
+
+export const DEFAULT_PICTURE: PictureSettings = {
+  brightness: 1,
+  contrast: 1,
+  color: 1,
+  photoTime: 2,
+};
+
+export const initialFrameEditorState: FrameEditorState = {
+  frameId: DEFAULT_FRAME_ID,
+  aspect: '16:9',
+  activeSlot: 0,
+  clipsBySlot: {},
+  transition: 'cut',
+  picture: DEFAULT_PICTURE,
+  headlines: {top: [], bottom: []},
+  headlineSeconds: 4,
+};
+
+const frameEditorSlice = createSlice({
+  name: 'frameEditor',
+  initialState: initialFrameEditorState,
+  reducers: {
+    hydrateFrameEditor(_state, action: PayloadAction<FrameEditorState>) {
+      return {
+        ...initialFrameEditorState,
+        ...action.payload,
+        picture: {...DEFAULT_PICTURE, ...action.payload.picture},
+        headlines: {
+          ...initialFrameEditorState.headlines,
+          ...(action.payload.headlines ?? {}),
+        },
+      };
+    },
+    setFrame(state, action: PayloadAction<FrameId>) {
+      state.frameId = action.payload;
+      state.activeSlot = 0;
+    },
+    setAspect(state, action: PayloadAction<FrameAspect>) {
+      state.aspect = action.payload;
+    },
+    setActiveSlot(state, action: PayloadAction<number>) {
+      state.activeSlot = action.payload;
+    },
+    addClips(
+      state,
+      action: PayloadAction<{slot: number; clips: FrameClip[]}>,
+    ) {
+      const key = String(action.payload.slot);
+      state.clipsBySlot[key] = [
+        ...(state.clipsBySlot[key] ?? []),
+        ...action.payload.clips,
+      ];
+    },
+    removeClip(state, action: PayloadAction<{slot: number; clipId: string}>) {
+      const key = String(action.payload.slot);
+      state.clipsBySlot[key] = (state.clipsBySlot[key] ?? []).filter(
+        c => c.id !== action.payload.clipId,
+      );
+    },
+    moveClip(
+      state,
+      action: PayloadAction<{slot: number; clipId: string; direction: -1 | 1}>,
+    ) {
+      const list = state.clipsBySlot[String(action.payload.slot)];
+      if (!list) {
+        return;
+      }
+      const from = list.findIndex(c => c.id === action.payload.clipId);
+      const to = from + action.payload.direction;
+      if (from < 0 || to < 0 || to >= list.length) {
+        return;
+      }
+      const [item] = list.splice(from, 1);
+      list.splice(to, 0, item);
+    },
+    clearSlot(state, action: PayloadAction<number>) {
+      state.clipsBySlot[String(action.payload)] = [];
+    },
+    setTransition(state, action: PayloadAction<TransitionId>) {
+      state.transition = action.payload;
+    },
+    setPicture(state, action: PayloadAction<Partial<PictureSettings>>) {
+      state.picture = {...state.picture, ...action.payload};
+    },
+    resetPictureColor(state) {
+      state.picture.brightness = DEFAULT_PICTURE.brightness;
+      state.picture.contrast = DEFAULT_PICTURE.contrast;
+      state.picture.color = DEFAULT_PICTURE.color;
+    },
+    addHeadline(
+      state,
+      action: PayloadAction<{position: HeadlinePosition; id: string}>,
+    ) {
+      state.headlines[action.payload.position].push({
+        id: action.payload.id,
+        text: '',
+      });
+    },
+    updateHeadline(
+      state,
+      action: PayloadAction<{
+        position: HeadlinePosition;
+        id: string;
+        text: string;
+      }>,
+    ) {
+      const item = state.headlines[action.payload.position].find(
+        h => h.id === action.payload.id,
+      );
+      if (item) {
+        item.text = action.payload.text;
+      }
+    },
+    removeHeadline(
+      state,
+      action: PayloadAction<{position: HeadlinePosition; id: string}>,
+    ) {
+      state.headlines[action.payload.position] = state.headlines[
+        action.payload.position
+      ].filter(h => h.id !== action.payload.id);
+    },
+    setHeadlineSeconds(state, action: PayloadAction<number>) {
+      state.headlineSeconds = Math.min(15, Math.max(2, action.payload));
+    },
+    resetFrameEditor() {
+      return initialFrameEditorState;
+    },
+  },
+});
+
+export const {
+  hydrateFrameEditor,
+  setFrame,
+  setAspect,
+  setActiveSlot,
+  addClips,
+  removeClip,
+  moveClip,
+  clearSlot,
+  setTransition,
+  setPicture,
+  resetPictureColor,
+  addHeadline,
+  updateHeadline,
+  removeHeadline,
+  setHeadlineSeconds,
+  resetFrameEditor,
+} = frameEditorSlice.actions;
+
+export default frameEditorSlice.reducer;
