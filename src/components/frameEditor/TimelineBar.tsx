@@ -1,4 +1,4 @@
-import React, {useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   LayoutChangeEvent,
   PanResponder,
@@ -19,6 +19,8 @@ interface TimelineBarProps {
   onTogglePlay: () => void;
   /** called while dragging / on tap with the new time in seconds */
   onSeek: (seconds: number) => void;
+  /** called once when the user lifts their finger after a scrub */
+  onSeekEnd?: (seconds: number) => void;
 }
 
 export function TimelineBar({
@@ -27,51 +29,114 @@ export function TimelineBar({
   duration,
   onTogglePlay,
   onSeek,
+  onSeekEnd,
 }: TimelineBarProps) {
   const [trackWidth, setTrackWidth] = useState(1);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [scrubTime, setScrubTime] = useState(0);
+
   const widthRef = useRef(1);
+  const trackPageXRef = useRef(0);
+  const trackRef = useRef<View>(null);
   const durationRef = useRef(duration);
   durationRef.current = duration;
   const seekRef = useRef(onSeek);
   seekRef.current = onSeek;
+  const seekEndRef = useRef(onSeekEnd);
+  seekEndRef.current = onSeekEnd;
+  const lastSeekRef = useRef(0);
+
+  const measureTrack = () => {
+    trackRef.current?.measureInWindow((x) => {
+      trackPageXRef.current = x;
+    });
+  };
 
   const pan = useMemo(() => {
-    const toTime = (x: number) => {
+    const toTime = (pageX: number) => {
+      const x = pageX - trackPageXRef.current;
       const ratio = Math.min(1, Math.max(0, x / widthRef.current));
       return ratio * durationRef.current;
+    };
+    /** Keep the thumb on the finger every move; only notify parent ~30fps. */
+    let lastParentNotify = 0;
+    const notifyParent = (seconds: number, force = false) => {
+      const now = Date.now();
+      if (!force && now - lastParentNotify < 32) {
+        return;
+      }
+      lastParentNotify = now;
+      seekRef.current(seconds);
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: e => seekRef.current(toTime(e.nativeEvent.locationX)),
-      onPanResponderMove: e => seekRef.current(toTime(e.nativeEvent.locationX)),
+      onPanResponderGrant: e => {
+        measureTrack();
+        const seconds = toTime(e.nativeEvent.pageX);
+        lastSeekRef.current = seconds;
+        setScrubbing(true);
+        setScrubTime(seconds);
+        notifyParent(seconds, true);
+      },
+      onPanResponderMove: e => {
+        const seconds = toTime(e.nativeEvent.pageX);
+        lastSeekRef.current = seconds;
+        setScrubTime(seconds);
+        notifyParent(seconds);
+      },
+      onPanResponderRelease: e => {
+        const seconds = toTime(e.nativeEvent.pageX);
+        lastSeekRef.current = seconds;
+        setScrubTime(seconds);
+        seekEndRef.current?.(seconds);
+        setScrubbing(false);
+      },
+      onPanResponderTerminate: () => {
+        seekEndRef.current?.(lastSeekRef.current);
+        setScrubbing(false);
+      },
     });
   }, []);
+
+  // Keep local scrub time in sync when not dragging (playback / external seek).
+  useEffect(() => {
+    if (!scrubbing) {
+      setScrubTime(time);
+    }
+  }, [time, scrubbing]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     widthRef.current = Math.max(1, e.nativeEvent.layout.width);
     setTrackWidth(widthRef.current);
+    measureTrack();
   };
 
-  const ratio = duration > 0 ? Math.min(1, time / duration) : 0;
+  const displayTime = scrubbing ? scrubTime : time;
+  const ratio = duration > 0 ? Math.min(1, displayTime / duration) : 0;
+  const thumbLeft = Math.min(
+    Math.max(0, ratio * trackWidth - 9),
+    Math.max(0, trackWidth - 18),
+  );
 
   return (
     <View style={styles.row}>
       <Pressable onPress={onTogglePlay} style={styles.playBtn} hitSlop={6}>
         <Text style={styles.playIcon}>{playing ? '❚❚' : '▶'}</Text>
       </Pressable>
-      <View style={styles.trackHit} onLayout={onLayout} {...pan.panHandlers}>
+      <View
+        ref={trackRef}
+        style={styles.trackHit}
+        onLayout={onLayout}
+        {...pan.panHandlers}>
         <View style={styles.track} pointerEvents="none">
           <View style={[styles.fill, {width: ratio * trackWidth}]} />
         </View>
-        <View
-          pointerEvents="none"
-          style={[styles.thumb, {left: ratio * trackWidth - 9}]}
-        />
+        <View pointerEvents="none" style={[styles.thumb, {left: thumbLeft}]} />
       </View>
       <Text style={styles.time}>
-        {formatDuration(time)} / {formatDuration(duration)}
+        {formatDuration(displayTime)} / {formatDuration(duration)}
       </Text>
     </View>
   );

@@ -10,7 +10,7 @@ import {Provider} from 'react-redux';
 import {RootNavigator} from './src/navigation/RootNavigator';
 import {store} from './src/store';
 import {ensureAppFolders} from './src/services/storage/fileStorage';
-import {Colors} from './src/constants/theme';
+import {MediaLibraryPickerHost} from './src/components/gallery/MediaLibraryPicker';
 
 function App() {
   useEffect(() => {
@@ -22,6 +22,7 @@ function App() {
       <SafeAreaProvider>
         <StatusBar barStyle="light-content" />
         <RootNavigator />
+        <MediaLibraryPickerHost />
       </SafeAreaProvider>
     </Provider>
   );

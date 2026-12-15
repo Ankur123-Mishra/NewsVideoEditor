@@ -7,7 +7,7 @@ import {TemplateCard} from '../../components/home/TemplateCard';
 import {getAllTemplates} from '../../templates';
 import type {NewsTemplate, RootStackParamList} from '../../types';
 import {Colors, Spacing, Typography} from '../../constants/theme';
-
+ 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Templates'>;
 
 export function TemplatesScreen() {

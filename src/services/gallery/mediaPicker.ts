@@ -1,10 +1,5 @@
 import {Alert} from 'react-native';
-import {
-  launchCamera,
-  launchImageLibrary,
-  type Asset,
-  type ImageLibraryOptions,
-} from 'react-native-image-picker';
+import {launchCamera} from 'react-native-image-picker';
 import {
   requestCameraPermission,
   requestMediaLibraryPermission,
@@ -12,50 +7,63 @@ import {
 import {persistMediaFile} from '../storage/fileStorage';
 import type {FrameClip, VideoAsset} from '../../types';
 import {createId} from '../../utils/id';
+import {
+  openGalleryPicker,
+  type PickedGalleryItem,
+} from './galleryPickerController';
 
-async function openLibrary(options: ImageLibraryOptions): Promise<Asset | null> {
-  const allowed = await requestMediaLibraryPermission();
+async function persistPickedItem(
+  item: PickedGalleryItem,
+): Promise<FrameClip | null> {
+  if (!item.uri) {
+    return null;
+  }
+  const isVideo = item.type === 'video';
+  const nameExt = item.fileName.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase();
+  const ext = nameExt ?? (isVideo ? 'mp4' : 'jpg');
+  const localPath = await persistMediaFile(item.uri, 'videos', ext);
+  const rawDuration = item.duration ?? 0;
+  // Some Android sources report ms; normalize to seconds.
+  const duration = rawDuration > 1000 ? rawDuration / 1000 : rawDuration;
+  return {
+    id: createId('clip'),
+    uri: localPath,
+    type: isVideo ? 'video' : 'photo',
+    duration: isVideo ? duration : 0,
+    fileName: item.fileName || (isVideo ? 'video.mp4' : 'photo.jpg'),
+  };
+}
+
+export async function pickVideoFromGallery(): Promise<VideoAsset | null> {
+  const allowed = await requestMediaLibraryPermission('video');
   if (!allowed) {
     Alert.alert(
       'Permission needed',
-      'Please allow media library access to import videos and logos.',
+      'Please allow media library access to import videos.',
     );
     return null;
   }
 
-  const result = await launchImageLibrary(options);
-  if (result.didCancel) {
-    return null;
-  }
-  if (result.errorCode) {
-    Alert.alert('Picker error', result.errorMessage ?? result.errorCode);
-    return null;
-  }
-  return result.assets?.[0] ?? null;
-}
-
-export async function pickVideoFromGallery(): Promise<VideoAsset | null> {
-  const asset = await openLibrary({
+  const picked = await openGalleryPicker({
     mediaType: 'video',
     selectionLimit: 1,
-    includeExtra: true,
+    title: 'Select video',
   });
-
-  if (!asset?.uri) {
+  const item = picked?.[0];
+  if (!item?.uri) {
     return null;
   }
 
-  const localPath = await persistMediaFile(asset.uri, 'videos', 'mp4');
-  const rawDuration = asset.duration ?? 0;
-  // Some Android pickers report ms; normalize to seconds.
+  const localPath = await persistMediaFile(item.uri, 'videos', 'mp4');
+  const rawDuration = item.duration ?? 0;
   const duration = rawDuration > 1000 ? rawDuration / 1000 : rawDuration;
   return {
     uri: localPath,
     localPath,
     duration,
-    width: asset.width ?? 1280,
-    height: asset.height ?? 720,
-    fileName: asset.fileName ?? 'imported-video.mp4',
+    width: item.width || 1280,
+    height: item.height || 720,
+    fileName: item.fileName || 'imported-video.mp4',
   };
 }
 
@@ -63,42 +71,32 @@ export async function pickLogoFromGallery(): Promise<{
   uri: string;
   localPath: string;
 } | null> {
-  const asset = await openLibrary({
+  const allowed = await requestMediaLibraryPermission('photo');
+  if (!allowed) {
+    Alert.alert(
+      'Permission needed',
+      'Please allow media library access to import logos.',
+    );
+    return null;
+  }
+
+  const picked = await openGalleryPicker({
     mediaType: 'photo',
     selectionLimit: 1,
+    title: 'Select logo',
   });
-
-  if (!asset?.uri) {
+  const item = picked?.[0];
+  if (!item?.uri) {
     return null;
   }
 
-  const localPath = await persistMediaFile(asset.uri, 'logos', 'png');
+  const localPath = await persistMediaFile(item.uri, 'logos', 'png');
   return {uri: localPath, localPath};
-}
-
-async function assetToFrameClip(asset: Asset): Promise<FrameClip | null> {
-  if (!asset.uri) {
-    return null;
-  }
-  const isVideo = asset.type?.startsWith('video') ?? false;
-  const nameExt = asset.fileName?.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase();
-  const ext = nameExt ?? (isVideo ? 'mp4' : 'jpg');
-  const localPath = await persistMediaFile(asset.uri, 'videos', ext);
-  const rawDuration = asset.duration ?? 0;
-  // Some Android pickers report ms; normalize to seconds.
-  const duration = rawDuration > 1000 ? rawDuration / 1000 : rawDuration;
-  return {
-    id: createId('clip'),
-    uri: localPath,
-    type: isVideo ? 'video' : 'photo',
-    duration: isVideo ? duration : 0,
-    fileName: asset.fileName ?? (isVideo ? 'video.mp4' : 'photo.jpg'),
-  };
 }
 
 /** Pick any number of videos and photos for a frame slot. */
 export async function pickClipsFromGallery(): Promise<FrameClip[]> {
-  const allowed = await requestMediaLibraryPermission();
+  const allowed = await requestMediaLibraryPermission('mixed');
   if (!allowed) {
     Alert.alert(
       'Permission needed',
@@ -106,21 +104,19 @@ export async function pickClipsFromGallery(): Promise<FrameClip[]> {
     );
     return [];
   }
-  const result = await launchImageLibrary({
+
+  const picked = await openGalleryPicker({
     mediaType: 'mixed',
     selectionLimit: 0,
-    includeExtra: true,
+    title: 'Select videos & photos',
   });
-  if (result.didCancel) {
+  if (!picked?.length) {
     return [];
   }
-  if (result.errorCode) {
-    Alert.alert('Picker error', result.errorMessage ?? result.errorCode);
-    return [];
-  }
+
   const clips: FrameClip[] = [];
-  for (const asset of result.assets ?? []) {
-    const clip = await assetToFrameClip(asset);
+  for (const item of picked) {
+    const clip = await persistPickedItem(item);
     if (clip) {
       clips.push(clip);
     }
@@ -148,6 +144,16 @@ export async function recordClipWithCamera(): Promise<FrameClip[]> {
     return [];
   }
   const asset = result.assets?.[0];
-  const clip = asset ? await assetToFrameClip(asset) : null;
+  if (!asset?.uri) {
+    return [];
+  }
+  const clip = await persistPickedItem({
+    uri: asset.uri,
+    type: 'video',
+    fileName: asset.fileName ?? 'camera-video.mp4',
+    duration: asset.duration ?? 0,
+    width: asset.width ?? 0,
+    height: asset.height ?? 0,
+  });
   return clip ? [clip] : [];
 }

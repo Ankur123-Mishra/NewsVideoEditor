@@ -22,7 +22,10 @@ import type {
 import {Colors} from '../../constants/theme';
 
 const GOLD = Colors.accentGold;
-const TICK_MS = 100;
+/** Playhead / progress-bar update cadence (~30 fps). */
+const TICK_MS = 33;
+/** How often slot videos are re-sought while the user is dragging the bar. */
+const SCRUB_SEEK_MS = 80;
 /** Frame-video position update interval; slots glide between updates. */
 const FRAME_PROGRESS_MS = 33;
 const GLIDE_MS = FRAME_PROGRESS_MS;
@@ -101,7 +104,11 @@ export function FramePlayer({
   timeRef.current = time;
   const durationRef = useRef(duration);
   durationRef.current = duration;
+  const lastScrubSeekRef = useRef(0);
+  const scrubbingRef = useRef(false);
 
+  // Drive the playhead at ~30 fps so the progress bar advances smoothly
+  // without re-rendering the whole canvas every display frame.
   useEffect(() => {
     if (!playing) {
       return;
@@ -146,11 +153,37 @@ export function FramePlayer({
     [frameSeconds],
   );
 
-  const onSeek = (seconds: number) => {
-    setTime(seconds);
-    setSeekToken(s => s + 1);
-    seekFrameVideo(seconds);
-  };
+  /** Visual scrub: update time immediately; throttle expensive video seeks. */
+  const onSeek = useCallback(
+    (seconds: number) => {
+      if (!scrubbingRef.current) {
+        scrubbingRef.current = true;
+        setPlaying(false);
+      }
+      timeRef.current = seconds;
+      setTime(seconds);
+      seekFrameVideo(seconds);
+
+      const now = Date.now();
+      if (now - lastScrubSeekRef.current >= SCRUB_SEEK_MS) {
+        lastScrubSeekRef.current = now;
+        setSeekToken(s => s + 1);
+      }
+    },
+    [seekFrameVideo],
+  );
+
+  /** Finger up: snap every slot video to the final scrub position. */
+  const onSeekEnd = useCallback(
+    (seconds: number) => {
+      scrubbingRef.current = false;
+      timeRef.current = seconds;
+      setTime(seconds);
+      setSeekToken(s => s + 1);
+      seekFrameVideo(seconds);
+    },
+    [seekFrameVideo],
+  );
 
   return (
     <View>
@@ -300,6 +333,7 @@ export function FramePlayer({
         duration={duration}
         onTogglePlay={() => setPlaying(p => !p)}
         onSeek={onSeek}
+        onSeekEnd={onSeekEnd}
       />
     </View>
   );
