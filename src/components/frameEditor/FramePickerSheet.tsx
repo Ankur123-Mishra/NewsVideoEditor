@@ -26,7 +26,8 @@ export function FramePickerSheet({
       onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
       <View style={styles.sheet}>
-        <Text style={styles.title}>Choose a frame</Text>
+        <View style={styles.handle} />
+        <Text style={styles.title}>Choose frame</Text>
         <ScrollView contentContainerStyle={styles.grid}>
           {FRAMES.map(frame => {
             const active = frame.id === selected;
@@ -49,17 +50,20 @@ export function FramePickerSheet({
                       controls={false}
                     />
                   ) : null}
+                  {active ? <View style={styles.activeBadge} /> : null}
                 </View>
                 <Text style={[styles.name, active && styles.nameActive]}>
                   {frame.name}
                 </Text>
-                <Text style={styles.sub}>{frame.subtitle}</Text>
+                <Text style={styles.sub} numberOfLines={1}>
+                  {frame.subtitle}
+                </Text>
               </Pressable>
             );
           })}
         </ScrollView>
         <Pressable onPress={onClose} style={styles.close}>
-          <Text style={styles.closeText}>Close</Text>
+          <Text style={styles.closeText}>Cancel</Text>
         </Pressable>
       </View>
     </Modal>
@@ -69,69 +73,87 @@ export function FramePickerSheet({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
   },
   sheet: {
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: '#12151C',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
     padding: Spacing.lg,
+    paddingTop: Spacing.sm,
     maxHeight: '80%',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    marginBottom: Spacing.md,
   },
   title: {
     color: Colors.textPrimary,
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '600',
     marginBottom: Spacing.md,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    rowGap: Spacing.md,
+    rowGap: Spacing.sm,
   },
   card: {
     width: '48%',
-    borderRadius: Radii.lg,
-    borderWidth: 2,
-    borderColor: Colors.border,
-    backgroundColor: Colors.backgroundElevated,
+    borderRadius: Radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
     padding: 8,
   },
   cardActive: {
-    borderColor: Colors.accentGold,
+    borderColor: 'rgba(255,77,94,0.55)',
   },
   thumb: {
     width: '100%',
     aspectRatio: 16 / 9,
-    borderRadius: Radii.sm,
+    borderRadius: 6,
     overflow: 'hidden',
     backgroundColor: '#000',
   },
+  activeBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.accentSoft,
+  },
   name: {
     color: Colors.textPrimary,
-    fontWeight: '700',
+    fontWeight: '600',
     marginTop: 8,
-    fontSize: 14,
+    fontSize: 13,
   },
   nameActive: {
-    color: Colors.accentGold,
+    color: Colors.accentSoft,
   },
   sub: {
     color: Colors.textMuted,
-    fontSize: 12,
+    fontSize: 11,
     marginTop: 2,
   },
   close: {
-    marginTop: Spacing.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radii.lg,
+    marginTop: Spacing.md,
     paddingVertical: 14,
     alignItems: 'center',
   },
   closeText: {
-    color: Colors.textSecondary,
-    fontSize: 15,
+    color: Colors.textMuted,
+    fontSize: 14,
+    fontWeight: '500',
   },
 });

@@ -1,0 +1,501 @@
+{
+  "schemaVersion": "1.0.0",
+  "templateId": "bharat_news_split_screen_001",
+  "templateName": "भारत न्यूज़ - डुअल वीडियो रेड ग्लो",
+  "description": "Hindi news broadcast template with two side-by-side video slots, top headline/logo area, and bottom scrolling ticker.",
+  "sourceImage": {
+    "filename": "News Template 1.webp",
+    "width": 2048,
+    "height": 1152,
+    "aspectRatio": "16:9",
+    "note": "Layout measurements and styling are approximated from the supplied flattened reference image. For pixel-perfect production, export individual layers/assets from Figma."
+  },
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "backgroundColor": "#F51B20",
+    "fitMode": "contain"
+  },
+  "coordinateSystem": {
+    "origin": "top_left",
+    "units": "pixels",
+    "referenceImageSize": {
+      "width": 2048,
+      "height": 1152
+    },
+    "scaleToCanvas": {
+      "x": 0.9375,
+      "y": 0.9375
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "video",
+      "name": "Red Crystal Premium Background",
+      "zIndex": 0,
+      "editable": false,
+      "asset": "background.mp4",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 2048,
+        "height": 1152
+      },
+      "fit": "cover",
+      "muted": true,
+      "loop": true
+    },
+    {
+      "id": "top_headline_panel",
+      "type": "group",
+      "name": "Top Headline Panel",
+      "zIndex": 10,
+      "editable": true,
+      "rect": {
+        "x": 55,
+        "y": 35,
+        "width": 1455,
+        "height": 190
+      },
+      "children": [
+        {
+          "id": "breaking_label",
+          "type": "text",
+          "name": "बड़ी खबर Label",
+          "zIndex": 11,
+          "editable": true,
+          "defaultText": "बड़ी\nखबर",
+          "rect": {
+            "x": 145,
+            "y": 45,
+            "width": 190,
+            "height": 155
+          },
+          "style": {
+            "fontFamily": "Noto Sans Devanagari",
+            "fontSize": 64,
+            "fontWeight": 800,
+            "color": "#111111",
+            "align": "center",
+            "lineHeight": 0.95
+          }
+        },
+        {
+          "id": "headline_separator",
+          "type": "shape",
+          "name": "Headline Vertical Separator",
+          "zIndex": 12,
+          "editable": false,
+          "rect": {
+            "x": 395,
+            "y": 75,
+            "width": 10,
+            "height": 120
+          },
+          "style": {
+            "fill": "#FFD92E",
+            "radius": 4
+          }
+        },
+        {
+          "id": "main_headline",
+          "type": "text",
+          "name": "मुख्य हेडलाइन",
+          "zIndex": 13,
+          "editable": true,
+          "defaultText": "यहाँ पर मुख्य हेडलाइन लिखें",
+          "rect": {
+            "x": 440,
+            "y": 55,
+            "width": 1030,
+            "height": 135
+          },
+          "style": {
+            "fontFamily": "Noto Sans Devanagari",
+            "fontSize": 70,
+            "fontWeight": 800,
+            "color": "#FFFFFF",
+            "align": "left",
+            "verticalAlign": "center",
+            "maxLines": 1,
+            "autoFit": true
+          }
+        }
+      ],
+      "style": {
+        "baseColor": "#C80A0A",
+        "accentColor": "#FF3B21",
+        "glowColor": "#FFDF48",
+        "borderGlow": true
+      },
+      "asset": "top_banner.png"
+    },
+    {
+      "id": "channel_logo",
+      "type": "image",
+      "name": "भारत न्यूज़ HD Logo",
+      "zIndex": 20,
+      "editable": true,
+      "replaceable": true,
+      "defaultAsset": "channel_logo.png",
+      "rect": {
+        "x": 1640,
+        "y": 35,
+        "width": 365,
+        "height": 190
+      },
+      "fit": "contain",
+      "lockAspectRatio": true
+    },
+    {
+      "id": "video_slot_1",
+      "type": "video",
+      "name": "वीडियो 1",
+      "zIndex": 30,
+      "editable": true,
+      "required": true,
+      "userReplaceable": true,
+      "rect": {
+        "x": 22,
+        "y": 268,
+        "width": 990,
+        "height": 625
+      },
+      "fit": "cover",
+      "mask": {
+        "type": "rounded_rectangle",
+        "radius": 18
+      },
+      "frame": {
+        "enabled": true,
+        "color": "#FFFFFF",
+        "width": 5
+      },
+      "placeholder": {
+        "label": "वीडियो 1",
+        "icon": "video-play",
+        "color": "#BFC0C2"
+      },
+      "overlaysAllowed": false,
+      "placeholderAsset": "video_slot_1_placeholder.png"
+    },
+    {
+      "id": "video_slot_2",
+      "type": "video",
+      "name": "वीडियो 2",
+      "zIndex": 31,
+      "editable": true,
+      "required": true,
+      "userReplaceable": true,
+      "rect": {
+        "x": 1038,
+        "y": 268,
+        "width": 988,
+        "height": 625
+      },
+      "fit": "cover",
+      "mask": {
+        "type": "rounded_rectangle",
+        "radius": 18
+      },
+      "frame": {
+        "enabled": true,
+        "color": "#FFFFFF",
+        "width": 5
+      },
+      "placeholder": {
+        "label": "वीडियो 2",
+        "icon": "video-play",
+        "color": "#BFC0C2"
+      },
+      "overlaysAllowed": false,
+      "placeholderAsset": "video_slot_2_placeholder.png"
+    },
+    {
+      "id": "bottom_ticker",
+      "type": "group",
+      "name": "Bottom News Ticker",
+      "zIndex": 40,
+      "editable": true,
+      "rect": {
+        "x": 25,
+        "y": 970,
+        "width": 2000,
+        "height": 145
+      },
+      "children": [
+        {
+          "id": "ticker_label",
+          "type": "text",
+          "name": "ताज़ा समाचार Label",
+          "zIndex": 41,
+          "editable": true,
+          "defaultText": "ताज़ा\nसमाचार",
+          "rect": {
+            "x": 80,
+            "y": 985,
+            "width": 220,
+            "height": 120
+          },
+          "style": {
+            "fontFamily": "Noto Sans Devanagari",
+            "fontSize": 58,
+            "fontWeight": 800,
+            "color": "#111111",
+            "align": "center",
+            "lineHeight": 0.95
+          }
+        },
+        {
+          "id": "ticker_text_1",
+          "type": "ticker_text",
+          "name": "Ticker Breaking News Text",
+          "zIndex": 42,
+          "editable": true,
+          "defaultText": "यहाँ पर ब्रेकिंग न्यूज़ या अपडेट लिखें",
+          "rect": {
+            "x": 420,
+            "y": 990,
+            "width": 720,
+            "height": 115
+          },
+          "style": {
+            "fontFamily": "Noto Sans Devanagari",
+            "fontSize": 52,
+            "fontWeight": 700,
+            "color": "#FFFFFF",
+            "align": "left",
+            "verticalAlign": "center"
+          }
+        },
+        {
+          "id": "ticker_separator",
+          "type": "shape",
+          "name": "Ticker Yellow Separator",
+          "zIndex": 43,
+          "editable": false,
+          "rect": {
+            "x": 1175,
+            "y": 1005,
+            "width": 9,
+            "height": 90
+          },
+          "style": {
+            "fill": "#FFE02B",
+            "radius": 3
+          }
+        },
+        {
+          "id": "ticker_text_2",
+          "type": "ticker_text",
+          "name": "Ticker Secondary Text",
+          "zIndex": 44,
+          "editable": true,
+          "defaultText": "यहाँ पर दूसरी महत्वपूर्ण जानकारी लिखें",
+          "rect": {
+            "x": 1220,
+            "y": 990,
+            "width": 780,
+            "height": 115
+          },
+          "style": {
+            "fontFamily": "Noto Sans Devanagari",
+            "fontSize": 52,
+            "fontWeight": 700,
+            "color": "#FFFFFF",
+            "align": "left",
+            "verticalAlign": "center"
+          }
+        }
+      ],
+      "style": {
+        "baseColor": "#C90008",
+        "accentColor": "#FF251E",
+        "glowColor": "#FFE13B",
+        "borderGlow": true
+      },
+      "animation": {
+        "type": "continuous_horizontal_scroll",
+        "direction": "left",
+        "speedPxPerSecond": 90,
+        "loop": true,
+        "seamless": true,
+        "duplicateContentForLoop": true
+      },
+      "asset": "bottom_banner.png"
+    }
+  ],
+  "editableFields": [
+    {
+      "layerId": "breaking_label",
+      "field": "defaultText",
+      "label": "ऊपर का न्यूज़ लेबल"
+    },
+    {
+      "layerId": "main_headline",
+      "field": "defaultText",
+      "label": "मुख्य हेडलाइन"
+    },
+    {
+      "layerId": "channel_logo",
+      "field": "asset",
+      "label": "चैनल लोगो"
+    },
+    {
+      "layerId": "video_slot_1",
+      "field": "source",
+      "label": "वीडियो 1 अपलोड"
+    },
+    {
+      "layerId": "video_slot_2",
+      "field": "source",
+      "label": "वीडियो 2 अपलोड"
+    },
+    {
+      "layerId": "ticker_label",
+      "field": "defaultText",
+      "label": "टिकर लेबल"
+    },
+    {
+      "layerId": "ticker_text_1",
+      "field": "defaultText",
+      "label": "टिकर टेक्स्ट 1"
+    },
+    {
+      "layerId": "ticker_text_2",
+      "field": "defaultText",
+      "label": "टिकर टेक्स्ट 2"
+    }
+  ],
+  "renderingNotes": [
+    "Render background and graphic panels first, then text/logo, then video layers according to zIndex.",
+    "Video slots must remain clear: do not place crystal, glow, decorative overlays, or text over video content.",
+    "Replace video placeholder with user-selected footage while preserving the frame geometry and rounded mask.",
+    "Ticker scrolling is an app-rendered animation; it is not embedded in a static image.",
+    "Fonts and image assets must be bundled or mapped to available app assets.",
+    "This JSON is a visual layout specification, not a complete video-rendering engine or Figma layer export.",
+    "Background motion should run continuously behind the layout; never apply motion overlays above video_slot_1 or video_slot_2.",
+    "Main headline rotates through editable text lines every 2 seconds, with a short fade/slide transition.",
+    "Logo animation loops approximately every 4 seconds. To rotate the globe independently, provide the globe as a separate transparent asset/layer.",
+    "Bottom ticker scrolls continuously from right to left in a seamless loop; duplicate ticker content to avoid a blank gap.",
+    "Animation properties are declarative settings. The app's renderer must implement these animation types and timings."
+  ],
+  "motionConfig": {
+    "enabled": true,
+    "renderMode": "continuous_loop",
+    "loop": true,
+    "backgroundMotion": {
+      "layerId": "background",
+      "enabled": true,
+      "type": "multi_layer_motion",
+      "loop": true,
+      "durationSeconds": 12,
+      "effects": [
+        {
+          "type": "slow_diagonal_light_sweep",
+          "direction": "top_left_to_bottom_right",
+          "durationSeconds": 6,
+          "opacity": 0.28,
+          "repeat": "infinite"
+        },
+        {
+          "type": "soft_glow_pulse",
+          "color": "#FF3B25",
+          "minOpacity": 0.35,
+          "maxOpacity": 0.7,
+          "durationSeconds": 4,
+          "repeat": "infinite"
+        },
+        {
+          "type": "subtle_crystal_parallax",
+          "axis": "x",
+          "distancePx": 18,
+          "durationSeconds": 12,
+          "easing": "ease_in_out",
+          "alternate": true,
+          "repeat": "infinite"
+        }
+      ],
+      "keepVideoSlotsStatic": true,
+      "avoidMotionOverVideoSlots": true
+    },
+    "headlineRotation": {
+      "layerId": "main_headline",
+      "enabled": true,
+      "mode": "sequence",
+      "defaultLines": [
+        "यहाँ पर मुख्य हेडलाइन लिखें",
+        "आज की बड़ी खबर आपके सामने",
+        "ताज़ा अपडेट लगातार देखते रहें"
+      ],
+      "editableLines": true,
+      "displayDurationSeconds": 2,
+      "transition": {
+        "type": "fade_and_slide",
+        "durationSeconds": 0.35,
+        "direction": "up"
+      },
+      "loop": true,
+      "autoFitText": true
+    },
+    "logoAnimation": {
+      "layerId": "channel_logo",
+      "enabled": true,
+      "loop": true,
+      "cycleDurationSeconds": 4,
+      "animationSequence": [
+        {
+          "target": "logo_whole",
+          "type": "soft_glow_pulse",
+          "durationSeconds": 1.2,
+          "intensity": 0.25
+        },
+        {
+          "target": "earth_globe",
+          "type": "rotate_y",
+          "durationSeconds": 3.5,
+          "degrees": 360,
+          "easing": "linear"
+        },
+        {
+          "target": "logo_whole",
+          "type": "subtle_scale_pulse",
+          "durationSeconds": 1.0,
+          "fromScale": 1.0,
+          "toScale": 1.035,
+          "easing": "ease_in_out"
+        }
+      ],
+      "note": "For globe rotation, the logo asset should have the globe separated as its own layer/object."
+    },
+    "tickerAnimation": {
+      "layerId": "bottom_ticker",
+      "enabled": true,
+      "type": "continuous_horizontal_scroll",
+      "direction": "left",
+      "speedPxPerSecond": 90,
+      "loop": true,
+      "seamless": true,
+      "duplicateContentForLoop": true,
+      "editableTickerItems": true,
+      "defaultItems": [
+        "यहाँ पर ब्रेकिंग न्यूज़ या अपडेट लिखें",
+        "यहाँ पर दूसरी महत्वपूर्ण जानकारी लिखें"
+      ],
+      "separatorMovesWithText": true
+    }
+  },
+  "assetBundle": {
+    "folder": "src/assets/templates/reporter_news_001",
+    "files": {
+      "background": "background.mp4",
+      "top_banner": "top_banner.png",
+      "bottom_banner": "bottom_banner.png",
+      "channel_logo": "channel_logo.png",
+      "video_slot_1_placeholder": "video_slot_1_placeholder.png",
+      "video_slot_2_placeholder": "video_slot_2_placeholder.png"
+    }
+  }
+}

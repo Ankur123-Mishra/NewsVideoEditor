@@ -4,8 +4,6 @@ import type {FrameHeadlines, HeadlineItem, HeadlinePosition} from '../../types';
 import {Colors, Radii, Spacing} from '../../constants/theme';
 import {createId} from '../../utils/id';
 
-const GOLD = Colors.accentGold;
-
 interface HeadlineSectionProps {
   headlines: FrameHeadlines;
   seconds: number;
@@ -15,9 +13,9 @@ interface HeadlineSectionProps {
   onSecondsChange: (seconds: number) => void;
 }
 
-const GROUPS: {position: HeadlinePosition; title: string; hint: string}[] = [
-  {position: 'top', title: 'Top headline', hint: 'Shown in the top bar'},
-  {position: 'bottom', title: 'Bottom headline', hint: 'Shown in the bottom bar'},
+const GROUPS: {position: HeadlinePosition; title: string}[] = [
+  {position: 'top', title: 'Top bar'},
+  {position: 'bottom', title: 'Bottom bar'},
 ];
 
 export function HeadlineSection({
@@ -36,23 +34,27 @@ export function HeadlineSection({
     onAdd(position, id);
   };
 
-  const renderItem = (position: HeadlinePosition, item: HeadlineItem, i: number) => (
+  const renderItem = (
+    position: HeadlinePosition,
+    item: HeadlineItem,
+    i: number,
+  ) => (
     <View key={item.id} style={styles.itemRow}>
-      <View style={styles.itemNo}>
-        <Text style={styles.itemNoText}>{i + 1}</Text>
-      </View>
+      <Text style={styles.itemNo}>{i + 1}</Text>
       <TextInput
         style={styles.input}
         value={item.text}
         onChangeText={text => onChange(position, item.id, text)}
-        placeholder="Write headline…"
+        placeholder="Headline text"
         placeholderTextColor={Colors.textMuted}
         autoFocus={item.id === focusId}
         multiline={false}
         returnKeyType="done"
       />
-      <Pressable onPress={() => onRemove(position, item.id)} style={styles.remove}>
-        <Text style={styles.removeText}>✕</Text>
+      <Pressable
+        onPress={() => onRemove(position, item.id)}
+        style={styles.remove}>
+        <Text style={styles.removeText}>×</Text>
       </Pressable>
     </View>
   );
@@ -61,28 +63,24 @@ export function HeadlineSection({
     <View style={styles.card}>
       <Text style={styles.title}>Headlines</Text>
       <Text style={styles.sub}>
-        Add many headlines. They show one after another and repeat until the
-        video ends.
+        Cycle through lines on the frame bars while the video plays.
       </Text>
 
       {GROUPS.map(group => {
         const list = headlines[group.position];
         return (
           <View key={group.position} style={styles.group}>
-            <View style={styles.groupHead}>
-              <Text style={styles.groupTitle}>{group.title}</Text>
-              <Text style={styles.groupHint}>{group.hint}</Text>
-            </View>
+            <Text style={styles.groupTitle}>{group.title}</Text>
             {list.map((item, i) => renderItem(group.position, item, i))}
             <Pressable style={styles.addBtn} onPress={() => add(group.position)}>
-              <Text style={styles.addText}>+ Add headline</Text>
+              <Text style={styles.addText}>+ Add line</Text>
             </Pressable>
           </View>
         );
       })}
 
       <View style={styles.timeRow}>
-        <Text style={styles.timeLabel}>Each headline stays</Text>
+        <Text style={styles.timeLabel}>Hold each line</Text>
         <View style={styles.timeControls}>
           <Pressable
             disabled={seconds <= 2}
@@ -90,7 +88,7 @@ export function HeadlineSection({
             style={[styles.stepBtn, seconds <= 2 && styles.disabled]}>
             <Text style={styles.stepText}>−</Text>
           </Pressable>
-          <Text style={styles.timeValue}>{seconds} s</Text>
+          <Text style={styles.timeValue}>{seconds}s</Text>
           <Pressable
             disabled={seconds >= 15}
             onPress={() => onSecondsChange(seconds + 1)}
@@ -105,42 +103,36 @@ export function HeadlineSection({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
-    marginBottom: Spacing.md,
+    backgroundColor: '#12151C',
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   title: {
     color: Colors.textPrimary,
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '700',
   },
   sub: {
     color: Colors.textMuted,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 12,
+    lineHeight: 17,
     marginTop: 4,
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.xs,
   },
   group: {
     marginTop: Spacing.md,
-    gap: 8,
-  },
-  groupHead: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
+    gap: 6,
   },
   groupTitle: {
-    color: Colors.textPrimary,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  groupHint: {
-    color: Colors.textMuted,
-    fontSize: 12,
+    color: Colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    marginBottom: 2,
   },
   itemRow: {
     flexDirection: 'row',
@@ -148,91 +140,88 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   itemNo: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  itemNoText: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
+    width: 16,
+    color: Colors.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   input: {
     flex: 1,
-    height: 46,
-    backgroundColor: Colors.surfaceMuted,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 12,
+    height: 40,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderRadius: Radii.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 11,
     color: Colors.textPrimary,
-    fontSize: 15,
+    fontSize: 14,
   },
   remove: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.surfaceMuted,
+    width: 32,
+    height: 32,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,255,255,0.04)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   removeText: {
-    color: Colors.danger,
-    fontSize: 15,
-    fontWeight: '700',
+    color: Colors.textMuted,
+    fontSize: 18,
+    fontWeight: '400',
   },
   addBtn: {
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: GOLD,
-    backgroundColor: 'rgba(245,197,24,0.08)',
-    borderRadius: Radii.md,
-    paddingVertical: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: Radii.sm,
+    paddingVertical: 10,
     alignItems: 'center',
   },
   addText: {
-    color: GOLD,
-    fontSize: 16,
-    fontWeight: '600',
+    color: Colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
   },
   timeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: Spacing.lg,
+    paddingTop: Spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.06)',
   },
   timeLabel: {
-    color: Colors.textSecondary,
-    fontSize: 15,
+    color: Colors.textMuted,
+    fontSize: 13,
   },
   timeControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
   },
   stepBtn: {
-    width: 48,
-    height: 42,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.surfaceMuted,
+    width: 36,
+    height: 32,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   disabled: {
-    opacity: 0.35,
+    opacity: 0.3,
   },
   stepText: {
     color: Colors.textPrimary,
-    fontSize: 22,
-    lineHeight: 26,
+    fontSize: 18,
+    lineHeight: 22,
   },
   timeValue: {
     color: Colors.textPrimary,
-    fontSize: 15,
-    minWidth: 44,
+    fontSize: 13,
+    fontWeight: '600',
+    minWidth: 36,
     textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
 });

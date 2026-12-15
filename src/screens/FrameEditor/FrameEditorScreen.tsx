@@ -40,6 +40,7 @@ import {
   setHeadlineSeconds,
   setPicture,
   setTransition,
+  updateClipDuration,
   updateHeadline,
 } from '../../store/slices/frameEditorSlice';
 import {
@@ -59,7 +60,6 @@ import type {
 } from '../../types';
 import {Colors, Radii, Spacing} from '../../constants/theme';
 
-const GOLD = Colors.accentGold;
 const ASPECTS: {id: FrameAspect; label: string}[] = [
   {id: '16:9', label: '16:9'},
   {id: '9:16', label: '9:16'},
@@ -154,6 +154,13 @@ export function FrameEditorScreen() {
     }
   };
 
+  const onClipDuration = useCallback(
+    (clipId: string, duration: number) => {
+      dispatch(updateClipDuration({clipId, duration}));
+    },
+    [dispatch],
+  );
+
   const onSelectTransition = (id: TransitionId) => {
     dispatch(setTransition(id));
     setPreviewToken(t => t + 1);
@@ -207,27 +214,31 @@ export function FrameEditorScreen() {
         styles.root,
         {paddingTop: insets.top, paddingBottom: insets.bottom},
       ]}>
-      {/* Top bar: back / title / new */}
       <View style={styles.topBar}>
-        <Pressable onPress={openExport} hitSlop={10} style={styles.topSpacer}>
-          <Text style={styles.exportText}>Export</Text>
+        <Pressable onPress={onNewVideo} hitSlop={10} style={styles.topSide}>
+          <Text style={styles.topMuted}>New</Text>
         </Pressable>
-        <Text style={styles.screenTitle}>Video Editor</Text>
-        <Pressable onPress={onNewVideo} hitSlop={10}>
-          <Text style={styles.newText}>New video</Text>
+        <View style={styles.titleWrap}>
+          <View style={styles.titleDot} />
+          <Text style={styles.screenTitle}>Studio</Text>
+        </View>
+        <Pressable onPress={openExport} style={styles.exportPill}>
+          <Text style={styles.exportPillText}>Export</Text>
         </Pressable>
       </View>
 
-      {/* Frame change + 16:9 / 9:16 */}
       <View style={styles.toolsRow}>
         <Pressable
           style={styles.frameBtn}
           onPress={() => setFramePickerOpen(true)}>
-          <Text style={styles.frameBtnLabel}>Frame</Text>
-          <Text style={styles.frameBtnValue} numberOfLines={1}>
-            {frame.name}
-          </Text>
-          <Text style={styles.frameBtnChevron}>⌄</Text>
+          <View style={styles.frameSwatch} />
+          <View style={styles.frameBtnCopy}>
+            <Text style={styles.frameBtnLabel}>FRAME</Text>
+            <Text style={styles.frameBtnValue} numberOfLines={1}>
+              {frame.name}
+            </Text>
+          </View>
+          <Text style={styles.frameBtnChevron}>›</Text>
         </Pressable>
 
         <View style={styles.aspectGroup}>
@@ -255,7 +266,6 @@ export function FrameEditorScreen() {
         </View>
       </View>
 
-      {/* Preview + player */}
       <View style={styles.playerWrap}>
         <FramePlayer
           frame={frame}
@@ -270,15 +280,16 @@ export function FrameEditorScreen() {
           maxWidth={previewMaxWidth}
           maxHeight={previewMaxHeight}
           onSlotPress={onSlotPress}
+          onClipDuration={onClipDuration}
         />
       </View>
 
-      {/* Controls */}
       <ScrollView
         style={styles.scroll}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
+        <Text style={styles.sectionLabel}>Timeline clips</Text>
         {frame.slots.map((_, slot) => (
           <SlotClipsCard
             key={`${frame.id}_${slot}`}
@@ -300,6 +311,7 @@ export function FrameEditorScreen() {
           />
         ))}
 
+        <Text style={styles.sectionLabel}>Graphics</Text>
         <HeadlineSection
           headlines={editor.headlines}
           seconds={editor.headlineSeconds}
@@ -311,16 +323,7 @@ export function FrameEditorScreen() {
           onSecondsChange={sec => dispatch(setHeadlineSeconds(sec))}
         />
 
-        <Text style={styles.autosave}>
-          Your work saves by itself. Tap New video at the top to start another
-          one.
-        </Text>
-
-        <View style={styles.moreRow}>
-          <Text style={styles.moreText}>MORE OPTIONS</Text>
-          <View style={styles.moreLine} />
-        </View>
-
+        <Text style={styles.sectionLabel}>Adjust</Text>
         <CollapsibleCard
           title="Transition"
           value={getTransitionLabel(editor.transition)}>
@@ -338,11 +341,12 @@ export function FrameEditorScreen() {
           />
         </CollapsibleCard>
 
+        <Text style={styles.autosave}>Autosaved · New clears this project</Text>
+
         {busy ? <Text style={styles.busy}>Adding media…</Text> : null}
-        <View style={{height: 32}} />
+        <View style={{height: 24}} />
       </ScrollView>
 
-      {/* Preview / Export */}
       <View style={styles.actionBar}>
         <Pressable
           style={[styles.actionBtn, styles.previewBtn]}
@@ -352,7 +356,7 @@ export function FrameEditorScreen() {
         <Pressable
           style={[styles.actionBtn, styles.exportBtn]}
           onPress={openExport}>
-          <Text style={styles.exportBtnText}>Export</Text>
+          <Text style={styles.exportBtnText}>Export video</Text>
         </Pressable>
       </View>
 
@@ -380,34 +384,55 @@ export function FrameEditorScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#07090E',
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.md,
   },
-  topSpacer: {
-    minWidth: 70,
+  topSide: {
+    minWidth: 72,
+  },
+  titleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  titleDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: Colors.accentSoft,
   },
   screenTitle: {
     color: Colors.textPrimary,
     fontSize: 17,
     fontWeight: '700',
+    letterSpacing: 0.3,
   },
-  exportText: {
-    color: GOLD,
-    fontSize: 15,
-    fontWeight: '700',
+  topMuted: {
+    color: Colors.textMuted,
+    fontSize: 14,
+    fontWeight: '500',
   },
-  newText: {
-    color: GOLD,
-    fontSize: 15,
+  exportPill: {
+    minWidth: 72,
+    alignItems: 'center',
+    backgroundColor: 'rgba(225,29,46,0.16)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,77,94,0.4)',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+  },
+  exportPillText: {
+    color: Colors.accentSoft,
+    fontSize: 13,
     fontWeight: '700',
-    minWidth: 70,
-    textAlign: 'right',
   },
   toolsRow: {
     flexDirection: 'row',
@@ -420,137 +445,153 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radii.md,
+    gap: 10,
+    backgroundColor: '#12151C',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
     paddingHorizontal: 12,
-    height: 44,
+    height: 46,
+  },
+  frameSwatch: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: Colors.accent,
+    opacity: 0.9,
+  },
+  frameBtnCopy: {
+    flex: 1,
   },
   frameBtnLabel: {
     color: Colors.textMuted,
-    fontSize: 12,
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    marginBottom: 1,
   },
   frameBtnValue: {
-    flex: 1,
     color: Colors.textPrimary,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
   frameBtnChevron: {
-    color: Colors.textPrimary,
-    fontSize: 18,
-    fontWeight: '700',
+    color: Colors.textMuted,
+    fontSize: 22,
+    fontWeight: '300',
   },
   aspectGroup: {
     flexDirection: 'row',
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radii.md,
+    backgroundColor: '#12151C',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
     padding: 3,
-    gap: 3,
+    gap: 2,
   },
   aspectBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 36,
+    height: 38,
     paddingHorizontal: 10,
-    borderRadius: Radii.sm,
+    borderRadius: 9,
   },
   aspectBtnActive: {
-    backgroundColor: GOLD,
+    backgroundColor: 'rgba(225,29,46,0.18)',
   },
   aspectIcon: {
     borderWidth: 1.5,
-    borderColor: Colors.textSecondary,
-    borderRadius: 2,
+    borderColor: Colors.textMuted,
+    borderRadius: 1,
   },
-  iconWide: {width: 16, height: 10},
-  iconTall: {width: 10, height: 16},
+  iconWide: {width: 14, height: 9},
+  iconTall: {width: 9, height: 14},
   aspectIconActive: {
-    borderColor: '#1A1300',
+    borderColor: Colors.accentSoft,
   },
   aspectText: {
-    color: Colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
+    color: Colors.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
   },
   aspectTextActive: {
-    color: '#1A1300',
+    color: Colors.accentSoft,
   },
   playerWrap: {
     paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.sm,
+    paddingBottom: Spacing.md,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
+    paddingTop: Spacing.xs,
+  },
+  sectionLabel: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+    marginTop: 6,
   },
   autosave: {
     color: Colors.textMuted,
-    fontSize: 15,
-    lineHeight: 22,
-    marginVertical: Spacing.lg,
-  },
-  moreRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: Spacing.md,
-  },
-  moreText: {
-    color: Colors.textSecondary,
-    fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-  },
-  moreLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: Colors.border,
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: Spacing.md,
+    marginBottom: Spacing.sm,
+    opacity: 0.8,
   },
   actionBar: {
     flexDirection: 'row',
     gap: Spacing.sm,
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    backgroundColor: Colors.backgroundElevated,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: '#0A0C12',
   },
   actionBtn: {
-    flex: 1,
-    height: 48,
-    borderRadius: Radii.md,
+    height: 50,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   previewBtn: {
-    borderWidth: 1.5,
-    borderColor: GOLD,
+    flex: 0.85,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
   },
   previewBtnText: {
-    color: GOLD,
-    fontSize: 16,
-    fontWeight: '800',
+    color: Colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
   },
   exportBtn: {
-    backgroundColor: GOLD,
+    flex: 1.25,
+    backgroundColor: Colors.accent,
+    shadowColor: '#E11D2E',
+    shadowOffset: {width: 0, height: 6},
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+    elevation: 6,
   },
   exportBtnText: {
-    color: '#1A1300',
-    fontSize: 16,
+    color: Colors.white,
+    fontSize: 14,
     fontWeight: '800',
+    letterSpacing: 0.2,
   },
   busy: {
-    color: GOLD,
+    color: Colors.accentSoft,
     textAlign: 'center',
+    fontSize: 13,
     marginTop: Spacing.sm,
   },
 });

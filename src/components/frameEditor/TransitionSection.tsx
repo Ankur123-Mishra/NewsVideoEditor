@@ -27,9 +27,7 @@ export function TransitionSection({selected, onSelect}: TransitionSectionProps) 
           );
         })}
       </View>
-      <Text style={styles.hint}>
-        Tap one to preview. It plays when one clip changes to the next.
-      </Text>
+      <Text style={styles.hint}>Applies between clips in the same slot.</Text>
     </View>
   );
 }
@@ -38,31 +36,32 @@ const styles = StyleSheet.create({
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 8,
   },
   chip: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceMuted,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radii.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
   },
   chipActive: {
-    borderColor: Colors.accentGold,
-    backgroundColor: 'rgba(245,197,24,0.12)',
+    borderColor: 'rgba(255,77,94,0.55)',
+    backgroundColor: 'rgba(225,29,46,0.14)',
   },
   chipText: {
-    color: Colors.textPrimary,
-    fontSize: 15,
+    color: Colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
   },
   chipTextActive: {
-    color: Colors.accentGold,
+    color: Colors.accentSoft,
     fontWeight: '600',
   },
   hint: {
     color: Colors.textMuted,
-    fontSize: 15,
-    marginTop: 14,
+    fontSize: 12,
+    marginTop: 12,
   },
 });

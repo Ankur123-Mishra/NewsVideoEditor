@@ -88,6 +88,24 @@ const frameEditorSlice = createSlice({
     clearSlot(state, action: PayloadAction<number>) {
       state.clipsBySlot[String(action.payload)] = [];
     },
+    updateClipDuration(
+      state,
+      action: PayloadAction<{clipId: string; duration: number}>,
+    ) {
+      const duration = action.payload.duration;
+      if (!(duration > 0)) {
+        return;
+      }
+      for (const key of Object.keys(state.clipsBySlot)) {
+        const clip = state.clipsBySlot[key]?.find(
+          c => c.id === action.payload.clipId,
+        );
+        if (clip && (!(clip.duration > 0) || Math.abs(clip.duration - duration) > 0.35)) {
+          clip.duration = duration;
+          return;
+        }
+      }
+    },
     setTransition(state, action: PayloadAction<TransitionId>) {
       state.transition = action.payload;
     },
@@ -149,6 +167,7 @@ export const {
   removeClip,
   moveClip,
   clearSlot,
+  updateClipDuration,
   setTransition,
   setPicture,
   resetPictureColor,

@@ -59,9 +59,7 @@ export function PictureSection({
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   return (
     <View>
-      <Text style={styles.hint}>
-        These apply to every clip in the frame.
-      </Text>
+      <Text style={styles.hint}>Applies to every clip in the frame.</Text>
 
       <Stepper
         label="Brightness"
@@ -106,7 +104,7 @@ export function PictureSection({
 
       <Stepper
         label="Photo time"
-        display={`${picture.photoTime} s`}
+        display={`${picture.photoTime}s`}
         canDecrease={picture.photoTime > 2}
         canIncrease={picture.photoTime < 10}
         onDecrease={() =>
@@ -123,57 +121,60 @@ export function PictureSection({
 const styles = StyleSheet.create({
   hint: {
     color: Colors.textMuted,
-    fontSize: 15,
-    marginBottom: 6,
+    fontSize: 12,
+    marginBottom: 4,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 12,
+    marginTop: 10,
   },
   label: {
     color: Colors.textSecondary,
-    fontSize: 17,
+    fontSize: 13,
   },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 10,
   },
   btn: {
-    width: 56,
-    height: 48,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.surfaceMuted,
+    width: 40,
+    height: 34,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   btnDisabled: {
-    opacity: 0.35,
+    opacity: 0.3,
   },
   btnText: {
     color: Colors.textPrimary,
-    fontSize: 24,
-    lineHeight: 28,
+    fontSize: 18,
+    lineHeight: 22,
   },
   display: {
     color: Colors.textPrimary,
-    fontSize: 16,
-    minWidth: 52,
+    fontSize: 13,
+    fontWeight: '600',
+    minWidth: 44,
     textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
   reset: {
     alignSelf: 'flex-start',
-    marginTop: 14,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.surfaceMuted,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radii.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
   },
   resetText: {
-    color: Colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '600',
+    color: Colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '500',
   },
 });

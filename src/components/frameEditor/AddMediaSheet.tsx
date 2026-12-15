@@ -12,7 +12,7 @@ interface AddMediaSheetProps {
 
 export function AddMediaSheet({
   visible,
-  title = 'Add videos or photos',
+  title = 'Add media',
   onGallery,
   onCamera,
   onClose,
@@ -25,15 +25,28 @@ export function AddMediaSheet({
       onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
       <View style={styles.sheet}>
+        <View style={styles.handle} />
         <Text style={styles.title}>{title}</Text>
         <Pressable style={styles.option} onPress={onGallery}>
-          <Text style={styles.optionText}>🖼️  From gallery</Text>
+          <View style={styles.optionIcon}>
+            <Text style={styles.optionIconText}>▢</Text>
+          </View>
+          <View style={styles.optionCopy}>
+            <Text style={styles.optionText}>Gallery</Text>
+            <Text style={styles.optionSub}>Photos and videos from library</Text>
+          </View>
         </Pressable>
         <Pressable style={styles.option} onPress={onCamera}>
-          <Text style={styles.optionText}>🎥  Record with camera</Text>
+          <View style={styles.optionIcon}>
+            <Text style={styles.optionIconText}>◎</Text>
+          </View>
+          <View style={styles.optionCopy}>
+            <Text style={styles.optionText}>Camera</Text>
+            <Text style={styles.optionSub}>Record a new clip</Text>
+          </View>
         </Pressable>
-        <Pressable style={[styles.option, styles.close]} onPress={onClose}>
-          <Text style={styles.closeText}>Close</Text>
+        <Pressable style={styles.close} onPress={onClose}>
+          <Text style={styles.closeText}>Cancel</Text>
         </Pressable>
       </View>
     </Modal>
@@ -43,40 +56,77 @@ export function AddMediaSheet({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
   },
   sheet: {
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: Spacing.lg,
+    backgroundColor: '#12151C',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
     paddingBottom: Spacing.xxl,
     gap: Spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    marginBottom: Spacing.sm,
   },
   title: {
     color: Colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: Spacing.sm,
+    fontSize: 15,
+    fontWeight: '600',
+    marginBottom: Spacing.xs,
   },
   option: {
-    backgroundColor: Colors.surfaceMuted,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingVertical: 15,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderRadius: Radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.07)',
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+  },
+  optionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  optionIconText: {
+    color: Colors.textSecondary,
+    fontSize: 14,
+  },
+  optionCopy: {
+    flex: 1,
   },
   optionText: {
     color: Colors.textPrimary,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '600',
   },
+  optionSub: {
+    color: Colors.textMuted,
+    fontSize: 12,
+    marginTop: 2,
+  },
   close: {
-    backgroundColor: 'transparent',
+    marginTop: 4,
+    paddingVertical: 14,
+    alignItems: 'center',
   },
   closeText: {
-    color: Colors.textSecondary,
-    fontSize: 15,
+    color: Colors.textMuted,
+    fontSize: 14,
+    fontWeight: '500',
   },
 });

@@ -39,7 +39,7 @@ export function EditorPanels({
   if (tool === 'video') {
     return (
       <ScrollView style={styles.panel} contentContainerStyle={styles.pad}>
-        <FieldLabel>Source video</FieldLabel>
+        <FieldLabel>Video 1</FieldLabel>
         <Text style={styles.hint} numberOfLines={1}>
           {project.video?.fileName ?? 'No video'}
         </Text>
@@ -55,6 +55,26 @@ export function EditorPanels({
             style={styles.flex}
           />
         </View>
+        {project.templateId === 'reporter_news_001' ? (
+          <>
+            <FieldLabel>Video 2</FieldLabel>
+            <Text style={styles.hint} numberOfLines={1}>
+              {project.videoSecondary?.fileName ?? 'No video'}
+            </Text>
+            <View style={styles.row}>
+              <AppButton
+                title="Import / Replace Video 2"
+                onPress={async () => {
+                  const video = await pickVideoFromGallery();
+                  if (video) {
+                    onChange({videoSecondary: video});
+                  }
+                }}
+                style={styles.flex}
+              />
+            </View>
+          </>
+        ) : null}
         <FieldLabel>Fit mode</FieldLabel>
         <View style={styles.row}>
           {(['fit', 'fill', 'crop'] as VideoFitMode[]).map(mode => (

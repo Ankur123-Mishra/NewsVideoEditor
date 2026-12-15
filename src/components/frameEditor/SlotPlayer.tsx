@@ -1,4 +1,4 @@
-import React, {useEffect, useRef} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Animated, Easing, Image, StyleSheet, View} from 'react-native';
 import Video, {type VideoRef} from 'react-native-video';
 import type {FrameClip, PictureSettings, TransitionId} from '../../types';
@@ -17,6 +17,8 @@ interface SlotPlayerProps {
   /** bump to replay the transition on the current clip */
   previewToken: number;
   picture: PictureSettings;
+  /** When camera clips report duration 0, fill it from the player once known. */
+  onDuration?: (clipId: string, duration: number) => void;
 }
 
 const TRANSITION_MS = 450;
@@ -32,12 +34,26 @@ function SlotPlayerImpl({
   transition,
   previewToken,
   picture,
+  onDuration,
 }: SlotPlayerProps) {
   const videoRef = useRef<VideoRef>(null);
   const progress = useRef(new Animated.Value(1)).current;
   const localTimeRef = useRef(localTime);
   localTimeRef.current = localTime;
   const firstRun = useRef(true);
+  // Seeking before ExoPlayer/AVPlayer is ready (common with heavy camera files)
+  // can native-crash the app. Gate all seeks behind this flag.
+  const [ready, setReady] = useState(false);
+  const readyRef = useRef(false);
+  const pendingSeekRef = useRef<number | null>(null);
+  const onDurationRef = useRef(onDuration);
+  onDurationRef.current = onDuration;
+
+  useEffect(() => {
+    setReady(false);
+    readyRef.current = false;
+    pendingSeekRef.current = null;
+  }, [clip.id, clip.uri]);
 
   // Play the chosen transition whenever a new clip appears (or on demand).
   useEffect(() => {
@@ -57,8 +73,18 @@ function SlotPlayerImpl({
   }, [clip.id, previewToken, transition, progress]);
 
   useEffect(() => {
-    if (clip.type === 'video' && seekToken > 0) {
-      videoRef.current?.seek(localTimeRef.current);
+    if (clip.type !== 'video' || seekToken <= 0) {
+      return;
+    }
+    const target = localTimeRef.current;
+    if (!readyRef.current) {
+      pendingSeekRef.current = target;
+      return;
+    }
+    try {
+      videoRef.current?.seek(target);
+    } catch {
+      // Native seek can throw on some OEM builds; ignore.
     }
   }, [seekToken, clip.type]);
 
@@ -136,16 +162,35 @@ function SlotPlayerImpl({
             style={styles.media}
             resizeMode="cover"
             useTextureView
-            paused={!playing}
+            paused={!playing || !ready}
             muted={muted}
             repeat
             controls={false}
             // Keep the frame video and other slots from being paused by an
             // Android audio-focus change.
             disableFocus
-            onLoad={() => {
-              if (localTimeRef.current > 0.3) {
-                videoRef.current?.seek(localTimeRef.current);
+            onError={() => {
+              // Avoid hard native crashes bubbling as unhandled UI freezes.
+              setReady(false);
+              readyRef.current = false;
+            }}
+            onLoad={meta => {
+              readyRef.current = true;
+              setReady(true);
+              const reported = meta?.duration ?? 0;
+              if (reported > 0.2 && (!clip.duration || clip.duration <= 0)) {
+                onDurationRef.current?.(clip.id, reported);
+              }
+              const target =
+                pendingSeekRef.current ??
+                (localTimeRef.current > 0.3 ? localTimeRef.current : null);
+              pendingSeekRef.current = null;
+              if (target != null && target > 0.05) {
+                try {
+                  videoRef.current?.seek(target);
+                } catch {
+                  // ignore
+                }
               }
             }}
           />
@@ -228,7 +273,8 @@ export const SlotPlayer = React.memo(
     prev.seekToken === next.seekToken &&
     prev.transition === next.transition &&
     prev.previewToken === next.previewToken &&
-    prev.picture === next.picture,
+    prev.picture === next.picture &&
+    prev.onDuration === next.onDuration,
 );
 
 const styles = StyleSheet.create({

@@ -1,4 +1,4 @@
-import {Alert} from 'react-native';
+import {Alert, Platform} from 'react-native';
 import {launchCamera} from 'react-native-image-picker';
 import {
   requestCameraPermission,
@@ -12,6 +12,29 @@ import {
   type PickedGalleryItem,
 } from './galleryPickerController';
 
+function normalizeDurationSeconds(raw: number | undefined | null): number {
+  if (raw == null || !Number.isFinite(raw) || raw <= 0) {
+    return 0;
+  }
+  // Some Android sources report ms; normalize to seconds.
+  return raw > 1000 ? raw / 1000 : raw;
+}
+
+function extensionForVideo(uri: string, fileName?: string, mime?: string): string {
+  const fromName = fileName?.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase();
+  if (fromName) {
+    return fromName;
+  }
+  const fromUri = uri.split('?')[0].match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase();
+  if (fromUri) {
+    return fromUri;
+  }
+  if (mime?.includes('quicktime') || mime?.includes('mov')) {
+    return 'mov';
+  }
+  return 'mp4';
+}
+
 async function persistPickedItem(
   item: PickedGalleryItem,
 ): Promise<FrameClip | null> {
@@ -19,17 +42,16 @@ async function persistPickedItem(
     return null;
   }
   const isVideo = item.type === 'video';
-  const nameExt = item.fileName.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase();
-  const ext = nameExt ?? (isVideo ? 'mp4' : 'jpg');
+  const ext = isVideo
+    ? extensionForVideo(item.uri, item.fileName)
+    : item.fileName.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase() ?? 'jpg';
   const localPath = await persistMediaFile(item.uri, 'videos', ext);
-  const rawDuration = item.duration ?? 0;
-  // Some Android sources report ms; normalize to seconds.
-  const duration = rawDuration > 1000 ? rawDuration / 1000 : rawDuration;
+  const duration = isVideo ? normalizeDurationSeconds(item.duration) : 0;
   return {
     id: createId('clip'),
     uri: localPath,
     type: isVideo ? 'video' : 'photo',
-    duration: isVideo ? duration : 0,
+    duration,
     fileName: item.fileName || (isVideo ? 'video.mp4' : 'photo.jpg'),
   };
 }
@@ -54,9 +76,12 @@ export async function pickVideoFromGallery(): Promise<VideoAsset | null> {
     return null;
   }
 
-  const localPath = await persistMediaFile(item.uri, 'videos', 'mp4');
-  const rawDuration = item.duration ?? 0;
-  const duration = rawDuration > 1000 ? rawDuration / 1000 : rawDuration;
+  const localPath = await persistMediaFile(
+    item.uri,
+    'videos',
+    extensionForVideo(item.uri, item.fileName),
+  );
+  const duration = normalizeDurationSeconds(item.duration);
   return {
     uri: localPath,
     localPath,
@@ -131,10 +156,17 @@ export async function recordClipWithCamera(): Promise<FrameClip[]> {
     Alert.alert('Permission needed', 'Please allow camera access to record.');
     return [];
   }
+
+  // Camera clips are often HEVC/MOV and heavier than downloaded gallery MP4s.
+  // Convert to MP4 on iOS and keep quality moderate so preview decode is stable.
   const result = await launchCamera({
     mediaType: 'video',
     saveToPhotos: false,
     includeExtra: true,
+    formatAsMp4: true,
+    videoQuality: Platform.OS === 'ios' ? 'medium' : 'low',
+    durationLimit: 120,
+    presentationStyle: 'fullScreen',
   });
   if (result.didCancel) {
     return [];
@@ -144,16 +176,53 @@ export async function recordClipWithCamera(): Promise<FrameClip[]> {
     return [];
   }
   const asset = result.assets?.[0];
-  if (!asset?.uri) {
+  const sourceUri = asset?.uri || asset?.originalPath;
+  if (!sourceUri) {
+    Alert.alert('Camera error', 'No video was returned from the camera.');
     return [];
   }
-  const clip = await persistPickedItem({
-    uri: asset.uri,
-    type: 'video',
-    fileName: asset.fileName ?? 'camera-video.mp4',
-    duration: asset.duration ?? 0,
-    width: asset.width ?? 0,
-    height: asset.height ?? 0,
-  });
-  return clip ? [clip] : [];
+
+  // Give the camera app a moment to finish flushing the file to disk.
+  await new Promise<void>(resolve => setTimeout(resolve, 250));
+
+  const fileName = asset.fileName ?? `camera-video.${extensionForVideo(sourceUri, asset.fileName, asset.type)}`;
+  const ext = extensionForVideo(sourceUri, fileName, asset.type);
+  try {
+    const localPath = await persistMediaFile(sourceUri, 'videos', ext);
+    const clip: FrameClip = {
+      id: createId('clip'),
+      uri: localPath,
+      type: 'video',
+      duration: normalizeDurationSeconds(asset.duration),
+      fileName,
+    };
+    return [clip];
+  } catch (e) {
+    // Android sometimes returns a content URI that needs the file path instead.
+    if (asset.originalPath && asset.originalPath !== sourceUri) {
+      try {
+        const localPath = await persistMediaFile(
+          asset.originalPath,
+          'videos',
+          ext,
+        );
+        return [
+          {
+            id: createId('clip'),
+            uri: localPath,
+            type: 'video',
+            duration: normalizeDurationSeconds(asset.duration),
+            fileName,
+          },
+        ];
+      } catch {
+        // fall through
+      }
+    }
+    Alert.alert(
+      'Could not save recording',
+      e instanceof Error ? e.message : 'Failed to copy the camera video.',
+    );
+    return [];
+  }
 }

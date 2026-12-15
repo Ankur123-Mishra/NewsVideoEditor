@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import Video, {type VideoRef} from 'react-native-video';
 import {SlotPlayer} from './SlotPlayer';
@@ -21,7 +21,6 @@ import type {
 } from '../../types';
 import {Colors} from '../../constants/theme';
 
-const GOLD = Colors.accentGold;
 /** Playhead / progress-bar update cadence (~30 fps). */
 const TICK_MS = 33;
 /** How often slot videos are re-sought while the user is dragging the bar. */
@@ -44,6 +43,8 @@ interface FramePlayerProps {
   maxWidth: number;
   maxHeight: number;
   onSlotPress: (slot: number) => void;
+  /** When a clip's real duration is discovered (e.g. camera reported 0). */
+  onClipDuration?: (clipId: string, duration: number) => void;
   /** start playing as soon as the player is shown */
   autoPlay?: boolean;
 }
@@ -61,6 +62,7 @@ export function FramePlayer({
   maxWidth,
   maxHeight,
   onSlotPress,
+  onClipDuration,
   autoPlay = false,
 }: FramePlayerProps) {
   const frameVideoRef = useRef<VideoRef>(null);
@@ -99,6 +101,15 @@ export function FramePlayer({
     ...slotLists.map(l => slotDuration(l, picture.photoTime)),
   );
   const duration = hasClips ? clipsDuration : frameSeconds;
+
+  const clipSignature = useMemo(() => {
+    return frame.slots
+      .map((_, i) => {
+        const list = clipsBySlot[String(i)] ?? [];
+        return `${i}:${list.map(c => c.id).join(',')}`;
+      })
+      .join('|');
+  }, [clipsBySlot, frame.slots]);
 
   const timeRef = useRef(time);
   timeRef.current = time;
@@ -145,6 +156,24 @@ export function FramePlayer({
     setSeekToken(s => s + 1);
   }, [frame.id]);
 
+  // After camera/gallery add: pause + reset so we don't seek into a heavy
+  // camera file while ExoPlayer is still preparing (that was crashing).
+  // Skip the first run so `autoPlay` (export preview) still works.
+  const prevClipSignatureRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevClipSignatureRef.current === null) {
+      prevClipSignatureRef.current = clipSignature;
+      return;
+    }
+    if (prevClipSignatureRef.current === clipSignature) {
+      return;
+    }
+    prevClipSignatureRef.current = clipSignature;
+    setPlaying(false);
+    timeRef.current = 0;
+    setTime(0);
+  }, [clipSignature]);
+
   const seekFrameVideo = useCallback(
     (seconds: number) => {
       const target = frameSeconds > 0 ? seconds % frameSeconds : 0;
@@ -187,169 +216,193 @@ export function FramePlayer({
 
   return (
     <View>
-      <View style={styles.canvasWrap}>
-        <View
-          style={[
-            styles.canvas,
-            {width: canvasW, height: canvasH},
-          ]}>
-          {/* The frame video (green slots are covered by the clips). */}
+      <View style={styles.stage}>
+        <View style={styles.glow} pointerEvents="none" />
+        <View style={styles.canvasWrap}>
           <View
             style={[
-              styles.frameArea,
-              {width: frameW, height: frameH, top: frameTop},
+              styles.canvas,
+              {width: canvasW, height: canvasH},
             ]}>
-            <Video
-              ref={frameVideoRef}
-              source={frame.source}
-              style={StyleSheet.absoluteFill}
-              resizeMode="stretch"
-              paused={!playing}
-              muted
-              repeat
-              controls={false}
-              // Several videos play at once; without this Android lets them
-              // steal audio focus from each other and pauses the frame video.
-              disableFocus
-              progressUpdateInterval={FRAME_PROGRESS_MS}
-              onProgress={p => setFrameTime(p.currentTime)}
-              onSeek={e => setFrameTime(e.currentTime)}
-              onLoad={meta => {
-                if (meta.duration > 0) {
-                  setFrameSeconds(meta.duration);
+            {/* The frame video (green slots are covered by the clips). */}
+            <View
+              style={[
+                styles.frameArea,
+                {width: frameW, height: frameH, top: frameTop},
+              ]}>
+              <Video
+                ref={frameVideoRef}
+                source={frame.source}
+                style={StyleSheet.absoluteFill}
+                resizeMode="stretch"
+                paused={!playing}
+                muted
+                repeat
+                controls={false}
+                // Several videos play at once; without this Android lets them
+                // steal audio focus from each other and pauses the frame video.
+                disableFocus
+                progressUpdateInterval={FRAME_PROGRESS_MS}
+                onProgress={p => setFrameTime(p.currentTime)}
+                onSeek={e => setFrameTime(e.currentTime)}
+                onLoad={meta => {
+                  if (meta.duration > 0) {
+                    setFrameSeconds(meta.duration);
+                  }
+                  // Start on a calm moment where the bars and slots are in place.
+                  frameVideoRef.current?.seek(FRAME_REST_TIME);
+                  setFrameTime(FRAME_REST_TIME);
+                }}
+              />
+
+              {frame.slots.map((staticRect, slot) => {
+                // The green area moves/resizes as the frame video plays. The
+                // slot is laid out at its rest size and glided with transforms.
+                const restRect = restRects[slot] ?? staticRect;
+                const rect = layout ? layout.slots[slot] : restRect;
+                if (!rect) {
+                  return null;
                 }
-                // Start on a calm moment where the bars and slots are in place.
-                frameVideoRef.current?.seek(FRAME_REST_TIME);
-                setFrameTime(FRAME_REST_TIME);
-              }}
-            />
+                const clips = slotLists[slot];
+                const pos = locateClip(clips, picture.photoTime, time);
+                // Small overscan hides the green edge of the key colour.
+                const pad = 1.5;
+                const toPx = (r: typeof rect) => ({
+                  x: r.x * frameW - pad,
+                  y: r.y * frameH - pad,
+                  width: r.width * frameW + pad * 2,
+                  height: r.height * frameH + pad * 2,
+                });
+                const restPx = toPx(restRect);
+                const slotW = restPx.width;
+                const slotH = restPx.height;
+                const isActive = frame.slots.length > 1 && slot === activeSlot;
+                return (
+                  <AnimatedSlot
+                    key={slot}
+                    rest={restPx}
+                    target={toPx(rect)}
+                    glideMs={GLIDE_MS}
+                    onPress={() => onSlotPress(slot)}>
+                    {pos ? (
+                      <SlotPlayer
+                        key={clips[pos.index].id}
+                        clip={clips[pos.index]}
+                        width={slotW}
+                        height={slotH}
+                        playing={playing}
+                        muted={slot !== 0}
+                        localTime={pos.localTime}
+                        seekToken={seekToken}
+                        transition={transition}
+                        previewToken={previewToken}
+                        picture={picture}
+                        onDuration={onClipDuration}
+                      />
+                    ) : (
+                      <View style={styles.emptySlot}>
+                        <View style={styles.emptyPlus}>
+                          <Text style={styles.plus}>+</Text>
+                        </View>
+                        <Text style={styles.emptyText}>
+                          {frame.slots.length > 1
+                            ? `Tap to add · Slot ${slot + 1}`
+                            : 'Tap to add media'}
+                        </Text>
+                      </View>
+                    )}
+                    {isActive ? (
+                      <View pointerEvents="none" style={styles.activeRing} />
+                    ) : null}
+                  </AnimatedSlot>
+                );
+              })}
 
-            {frame.slots.map((staticRect, slot) => {
-              // The green area moves/resizes as the frame video plays. The
-              // slot is laid out at its rest size and glided with transforms.
-              const restRect = restRects[slot] ?? staticRect;
-              const rect = layout ? layout.slots[slot] : restRect;
-              if (!rect) {
-                return null;
-              }
-              const clips = slotLists[slot];
-              const pos = locateClip(clips, picture.photoTime, time);
-              // Small overscan hides the green edge of the key colour.
-              const pad = 1.5;
-              const toPx = (r: typeof rect) => ({
-                x: r.x * frameW - pad,
-                y: r.y * frameH - pad,
-                width: r.width * frameW + pad * 2,
-                height: r.height * frameH + pad * 2,
-              });
-              const restPx = toPx(restRect);
-              const slotW = restPx.width;
-              const slotH = restPx.height;
-              const isActive = frame.slots.length > 1 && slot === activeSlot;
-              return (
-                <AnimatedSlot
-                  key={slot}
-                  rest={restPx}
-                  target={toPx(rect)}
-                  glideMs={GLIDE_MS}
-                  onPress={() => onSlotPress(slot)}>
-                  {pos ? (
-                    <SlotPlayer
-                      key={clips[pos.index].id}
-                      clip={clips[pos.index]}
-                      width={slotW}
-                      height={slotH}
-                      playing={playing}
-                      muted={slot !== 0}
-                      localTime={pos.localTime}
-                      seekToken={seekToken}
-                      transition={transition}
-                      previewToken={previewToken}
-                      picture={picture}
+              {(['top', 'bottom'] as const).map(position => {
+                const current = currentHeadline(
+                  headlines[position],
+                  headlineSeconds,
+                  time,
+                );
+                if (!current) {
+                  return null;
+                }
+                // Only write into a white bar that is empty at this moment, and
+                // follow the bar as the frame video resizes / moves it.
+                const state = layout ? layout[position] : null;
+                if (!state || !state.empty) {
+                  return null;
+                }
+                const bar = state.rect;
+                return (
+                  <View
+                    key={position}
+                    pointerEvents="none"
+                    style={[
+                      styles.headlineBar,
+                      {
+                        left: bar.x * frameW,
+                        top: bar.y * frameH,
+                      },
+                    ]}>
+                    <HeadlineBarText
+                      index={current.index}
+                      text={current.text}
+                      width={bar.width * frameW}
+                      height={bar.height * frameH}
+                      color="#C40018"
+                      fontWeight={position === 'top' ? '700' : '900'}
+                      animate={playing}
                     />
-                  ) : (
-                    <View style={styles.emptySlot}>
-                      <Text style={styles.plus}>+</Text>
-                      <Text style={styles.emptyText}>
-                        {frame.slots.length > 1
-                          ? `Add clip ${slot + 1}`
-                          : 'Add clip'}
-                      </Text>
-                    </View>
-                  )}
-                  {isActive ? (
-                    <View pointerEvents="none" style={styles.activeRing} />
-                  ) : null}
-                </AnimatedSlot>
-              );
-            })}
-
-            {(['top', 'bottom'] as const).map(position => {
-              const current = currentHeadline(
-                headlines[position],
-                headlineSeconds,
-                time,
-              );
-              if (!current) {
-                return null;
-              }
-              // Only write into a white bar that is empty at this moment, and
-              // follow the bar as the frame video resizes / moves it.
-              const state = layout ? layout[position] : null;
-              if (!state || !state.empty) {
-                return null;
-              }
-              const bar = state.rect;
-              return (
-                <View
-                  key={position}
-                  pointerEvents="none"
-                  style={[
-                    styles.headlineBar,
-                    {
-                      left: bar.x * frameW,
-                      top: bar.y * frameH,
-                    },
-                  ]}>
-                  <HeadlineBarText
-                    index={current.index}
-                    text={current.text}
-                    width={bar.width * frameW}
-                    height={bar.height * frameH}
-                    color="#C40018"
-                    fontWeight={position === 'top' ? '700' : '900'}
-                    animate={playing}
-                  />
-                </View>
-              );
-            })}
+                  </View>
+                );
+              })}
+            </View>
           </View>
         </View>
       </View>
 
-      <TimelineBar
-        playing={playing}
-        time={Math.min(time, duration)}
-        duration={duration}
-        onTogglePlay={() => setPlaying(p => !p)}
-        onSeek={onSeek}
-        onSeekEnd={onSeekEnd}
-      />
+      <View style={styles.transport}>
+        <TimelineBar
+          playing={playing}
+          time={Math.min(time, duration)}
+          duration={duration}
+          onTogglePlay={() => setPlaying(p => !p)}
+          onSeek={onSeek}
+          onSeekEnd={onSeekEnd}
+        />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  stage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  glow: {
+    position: 'absolute',
+    width: '72%',
+    height: '70%',
+    borderRadius: 40,
+    backgroundColor: 'rgba(225, 29, 46, 0.14)',
+  },
   canvasWrap: {
     alignItems: 'center',
-    marginBottom: 6,
   },
   canvas: {
-    backgroundColor: '#7A0A12',
+    backgroundColor: '#000',
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: Colors.border,
     overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
+    shadowColor: '#E11D2E',
+    shadowOffset: {width: 0, height: 10},
+    shadowOpacity: 0.22,
+    shadowRadius: 24,
+    elevation: 10,
   },
   frameArea: {
     position: 'absolute',
@@ -362,21 +415,43 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(10,15,24,0.82)',
+    backgroundColor: 'rgba(6,8,12,0.9)',
+    gap: 8,
+  },
+  emptyPlus: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,77,94,0.55)',
+    backgroundColor: 'rgba(225,29,46,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   plus: {
-    color: GOLD,
-    fontSize: 26,
+    color: Colors.accentSoft,
+    fontSize: 24,
     fontWeight: '300',
+    lineHeight: 26,
+    marginTop: -1,
   },
   emptyText: {
-    color: Colors.textSecondary,
+    color: 'rgba(255,255,255,0.5)',
     fontSize: 11,
-    marginTop: 2,
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
   activeRing: {
     ...StyleSheet.absoluteFill,
     borderWidth: 2,
-    borderColor: GOLD,
+    borderColor: Colors.accentSoft,
+  },
+  transport: {
+    backgroundColor: 'rgba(18,21,28,0.95)',
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
 });

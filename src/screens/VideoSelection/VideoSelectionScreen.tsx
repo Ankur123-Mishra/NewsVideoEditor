@@ -37,7 +37,7 @@ export function VideoSelectionScreen() {
       ? s.projects.items.find(p => p.id === route.params.projectId)
       : null,
   );
-
+  
   const template = getTemplateById(route.params.templateId);
   const [video, setVideo] = useState<VideoAsset | null>(existing?.video ?? null);
   const [playing, setPlaying] = useState(false);

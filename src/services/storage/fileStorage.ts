@@ -73,6 +73,25 @@ export async function persistMediaFile(
     }
   }
 
+  const destExists = await RNFS.exists(dest);
+  if (!destExists) {
+    throw new Error('Failed to save media into app storage.');
+  }
+  // Camera recordings can return before the file is fully flushed; empty
+  // files crash the native video decoder when preview starts.
+  try {
+    const stat = await RNFS.stat(dest);
+    const size = Number(stat.size ?? 0);
+    if (!(size > 0)) {
+      throw new Error('Recorded file is empty. Please try recording again.');
+    }
+  } catch (e) {
+    if (e instanceof Error && e.message.includes('empty')) {
+      throw e;
+    }
+    // Some platforms omit size; existence check above is enough then.
+  }
+
   return `file://${dest}`;
 }
 
