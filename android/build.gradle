@@ -19,3 +19,20 @@ buildscript {
 }
 
 apply plugin: "com.facebook.react.rootproject"
+
+// Some RN libraries hardcode compileSdk 35; fbjni 0.8.1 requires 36+.
+subprojects { subproject ->
+    def forceCompileSdk = {
+        if (subproject.plugins.hasPlugin("com.android.library") ||
+                subproject.plugins.hasPlugin("com.android.application")) {
+            subproject.android {
+                compileSdk rootProject.ext.compileSdkVersion
+            }
+        }
+    }
+    if (subproject.state.executed) {
+        forceCompileSdk()
+    } else {
+        subproject.afterEvaluate { forceCompileSdk() }
+    }
+}
