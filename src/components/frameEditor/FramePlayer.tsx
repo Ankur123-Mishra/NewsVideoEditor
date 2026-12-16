@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {Pressable, StyleSheet, Text, View} from 'react-native';
 import Video, {type VideoRef} from 'react-native-video';
 import {SlotPlayer} from './SlotPlayer';
 import {HeadlineBarText} from './HeadlineBarText';
@@ -16,7 +16,9 @@ import type {
   FrameAspect,
   FrameClip,
   FrameHeadlines,
+  HeadlinePosition,
   PictureSettings,
+  StudioSection,
   TransitionId,
 } from '../../types';
 import {Colors} from '../../constants/theme';
@@ -47,6 +49,8 @@ interface FramePlayerProps {
   onClipDuration?: (clipId: string, duration: number) => void;
   /** start playing as soon as the player is shown */
   autoPlay?: boolean;
+  selectedSection?: StudioSection;
+  onHeadlinePress?: (position: HeadlinePosition) => void;
 }
 
 export function FramePlayer({
@@ -64,6 +68,8 @@ export function FramePlayer({
   onSlotPress,
   onClipDuration,
   autoPlay = false,
+  selectedSection = 'video',
+  onHeadlinePress,
 }: FramePlayerProps) {
   const frameVideoRef = useRef<VideoRef>(null);
   const [playing, setPlaying] = useState(autoPlay);
@@ -324,37 +330,44 @@ export function FramePlayer({
                   headlineSeconds,
                   time,
                 );
-                if (!current) {
-                  return null;
-                }
-                // Only write into a white bar that is empty at this moment, and
-                // follow the bar as the frame video resizes / moves it.
+                // Follow the bar as the frame video resizes / moves it.
                 const state = layout ? layout[position] : null;
-                if (!state || !state.empty) {
-                  return null;
-                }
-                const bar = state.rect;
+                const bar =
+                  state?.rect ?? frame.headlineBars[position];
+                const showText = !!current && (!state || state.empty);
+                const headlineActive = selectedSection === 'headline';
                 return (
-                  <View
+                  <Pressable
                     key={position}
-                    pointerEvents="none"
+                    onPress={() => onHeadlinePress?.(position)}
                     style={[
                       styles.headlineBar,
                       {
                         left: bar.x * frameW,
                         top: bar.y * frameH,
+                        width: bar.width * frameW,
+                        height: bar.height * frameH,
                       },
+                      headlineActive && styles.headlineBarActive,
                     ]}>
-                    <HeadlineBarText
-                      index={current.index}
-                      text={current.text}
-                      width={bar.width * frameW}
-                      height={bar.height * frameH}
-                      color="#C40018"
-                      fontWeight={position === 'top' ? '700' : '900'}
-                      animate={playing}
-                    />
-                  </View>
+                    {showText && current ? (
+                      <HeadlineBarText
+                        index={current.index}
+                        text={current.text}
+                        width={bar.width * frameW}
+                        height={bar.height * frameH}
+                        color="#C40018"
+                        fontWeight={position === 'top' ? '700' : '900'}
+                        animate={playing}
+                      />
+                    ) : onHeadlinePress && !current ? (
+                      <View pointerEvents="none" style={styles.headlineHint}>
+                        <Text style={styles.headlineHintText}>
+                          Tap to edit
+                        </Text>
+                      </View>
+                    ) : null}
+                  </Pressable>
                 );
               })}
             </View>
@@ -410,6 +423,20 @@ const styles = StyleSheet.create({
   },
   headlineBar: {
     position: 'absolute',
+  },
+  headlineBarActive: {
+    borderWidth: 2,
+    borderColor: Colors.accentSoft,
+  },
+  headlineHint: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headlineHintText: {
+    color: 'rgba(196,0,24,0.55)',
+    fontSize: 10,
+    fontWeight: '700',
   },
   emptySlot: {
     flex: 1,

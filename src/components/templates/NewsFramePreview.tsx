@@ -8,8 +8,20 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Video from 'react-native-video';
-import type {EditorProject, NewsTemplate, RectLayout} from '../../types';
+import type {
+  EditorProject,
+  NewsTemplate,
+  RectLayout,
+  StudioSection,
+} from '../../types';
 import {ScrollingTicker} from '../editor/ScrollingTicker';
+import {SelectableRegion} from '../editor/SelectableRegion';
+import {
+  LayeredTemplatePreview,
+  type LayeredSectionPress,
+} from './LayeredTemplatePreview';
+
+export type {LayeredSectionPress};
 
 interface NewsFramePreviewProps {
   template: NewsTemplate;
@@ -19,6 +31,10 @@ interface NewsFramePreviewProps {
   muted?: boolean;
   style?: StyleProp<ViewStyle>;
   showPlaceholderVideo?: boolean;
+  interactive?: boolean;
+  activeSlot?: number;
+  selectedSection?: StudioSection;
+  onSectionPress?: (press: LayeredSectionPress) => void;
 }
 
 function absRect(layout: RectLayout, canvasW: number, canvasH: number) {
@@ -38,7 +54,28 @@ export function NewsFramePreview({
   muted = true,
   style,
   showPlaceholderVideo = true,
+  interactive = false,
+  activeSlot = 0,
+  selectedSection,
+  onSectionPress,
 }: NewsFramePreviewProps) {
+  if (template.renderMode === 'layered') {
+    return (
+      <LayeredTemplatePreview
+        templateId={template.id}
+        project={project}
+        width={width}
+        playing={playing}
+        muted={muted}
+        style={style}
+        interactive={interactive}
+        activeSlot={activeSlot}
+        selectedSection={selectedSection}
+        onSectionPress={onSectionPress}
+      />
+    );
+  }
+
   const height = width / template.layout.canvasAspectRatio;
   const L = template.layout;
 
@@ -99,8 +136,24 @@ export function NewsFramePreview({
         ]}
       />
 
+      {interactive ? (
+        <SelectableRegion
+          accessibilityLabel="Background"
+          onPress={() => onSectionPress?.({section: 'background'})}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+
       {/* Video area */}
-      <View style={[styles.absolute, videoRect, styles.videoClip]}>
+      <SelectableRegion
+        active={interactive && selectedSection === 'video'}
+        accessibilityLabel="Video slot"
+        onPress={
+          interactive
+            ? () => onSectionPress?.({section: 'video', slot: 0})
+            : undefined
+        }
+        style={[videoRect, styles.videoClip]}>
         {project.video?.uri ? (
           <Video
             source={{uri: project.video.uri}}
@@ -123,16 +176,24 @@ export function NewsFramePreview({
         ) : showPlaceholderVideo ? (
           <View style={styles.videoPlaceholder}>
             <Text style={styles.placeholderLabel}>VIDEO</Text>
-            <Text style={styles.placeholderHint}>Import from gallery</Text>
+            <Text style={styles.placeholderHint}>
+              {interactive ? 'Tap to add media' : 'Import from gallery'}
+            </Text>
           </View>
         ) : null}
-      </View>
+      </SelectableRegion>
 
       {/* Breaking / special banner */}
       {project.graphics.showBreakingBanner ? (
-        <View
+        <SelectableRegion
+          active={interactive && selectedSection === 'graphics'}
+          accessibilityLabel="Breaking banner"
+          onPress={
+            interactive
+              ? () => onSectionPress?.({section: 'graphics'})
+              : undefined
+          }
           style={[
-            styles.absolute,
             bannerRect,
             styles.banner,
             {backgroundColor: project.graphics.bannerBackgroundColor},
@@ -145,43 +206,68 @@ export function NewsFramePreview({
             ]}>
             {project.graphics.breakingText}
           </Text>
-        </View>
+        </SelectableRegion>
       ) : null}
 
       {/* LIVE indicator */}
       {project.graphics.showLiveIndicator ? (
-        <View style={[styles.absolute, liveRect, styles.liveBadge]}>
+        <SelectableRegion
+          active={interactive && selectedSection === 'graphics'}
+          accessibilityLabel="Live indicator"
+          onPress={
+            interactive
+              ? () => onSectionPress?.({section: 'graphics'})
+              : undefined
+          }
+          style={[liveRect, styles.liveBadge]}>
           <View style={styles.liveDot} />
           <Text style={styles.liveText}>{project.graphics.liveText}</Text>
-        </View>
+        </SelectableRegion>
       ) : null}
 
       {/* Logo */}
       {project.logo.visible && project.logo.uri ? (
-        <Image
-          source={{uri: project.logo.uri}}
-          style={[
-            styles.absolute,
-            {
-              left: logoRect.left + project.logo.offsetX,
-              top: logoRect.top + project.logo.offsetY,
-              width: project.logo.width,
-              height: project.logo.height,
-            },
-          ]}
-          resizeMode="contain"
-        />
-      ) : project.logo.visible ? (
-        <View style={[styles.absolute, logoRect, styles.logoPlaceholder]}>
+        <SelectableRegion
+          active={interactive && selectedSection === 'logo'}
+          accessibilityLabel="Logo"
+          onPress={
+            interactive ? () => onSectionPress?.({section: 'logo'}) : undefined
+          }
+          style={{
+            left: logoRect.left + project.logo.offsetX,
+            top: logoRect.top + project.logo.offsetY,
+            width: project.logo.width,
+            height: project.logo.height,
+          }}>
+          <Image
+            source={{uri: project.logo.uri}}
+            style={styles.video}
+            resizeMode="contain"
+          />
+        </SelectableRegion>
+      ) : project.logo.visible || interactive ? (
+        <SelectableRegion
+          active={interactive && selectedSection === 'logo'}
+          accessibilityLabel="Logo"
+          onPress={
+            interactive ? () => onSectionPress?.({section: 'logo'}) : undefined
+          }
+          style={[logoRect, styles.logoPlaceholder]}>
           <Text style={styles.logoPlaceholderText}>LOGO</Text>
-        </View>
+        </SelectableRegion>
       ) : null}
 
       {/* Location */}
       {project.headlines.location.visible ? (
-        <View
+        <SelectableRegion
+          active={interactive && selectedSection === 'headline'}
+          accessibilityLabel="Location"
+          onPress={
+            interactive
+              ? () => onSectionPress?.({section: 'headline'})
+              : undefined
+          }
           style={[
-            styles.absolute,
             locationRect,
             {
               backgroundColor: project.headlines.location.backgroundColor,
@@ -199,14 +285,20 @@ export function NewsFramePreview({
             }}>
             {project.headlines.location.text}
           </Text>
-        </View>
+        </SelectableRegion>
       ) : null}
 
       {/* Secondary headline strip */}
       {project.headlines.secondary.visible ? (
-        <View
+        <SelectableRegion
+          active={interactive && selectedSection === 'headline'}
+          accessibilityLabel="Secondary headline"
+          onPress={
+            interactive
+              ? () => onSectionPress?.({section: 'headline'})
+              : undefined
+          }
           style={[
-            styles.absolute,
             secondaryRect,
             {
               backgroundColor: project.headlines.secondary.backgroundColor,
@@ -224,14 +316,20 @@ export function NewsFramePreview({
             }}>
             {project.headlines.secondary.text}
           </Text>
-        </View>
+        </SelectableRegion>
       ) : null}
 
       {/* Main headline */}
       {project.headlines.main.visible ? (
-        <View
+        <SelectableRegion
+          active={interactive && selectedSection === 'headline'}
+          accessibilityLabel="Main headline"
+          onPress={
+            interactive
+              ? () => onSectionPress?.({section: 'headline'})
+              : undefined
+          }
           style={[
-            styles.absolute,
             headlineRect,
             {
               backgroundColor:
@@ -251,11 +349,17 @@ export function NewsFramePreview({
             }}>
             {project.headlines.main.text}
           </Text>
-        </View>
+        </SelectableRegion>
       ) : null}
 
       {/* Ticker */}
-      <View style={[styles.absolute, tickerRect]}>
+      <SelectableRegion
+        active={interactive && selectedSection === 'ticker'}
+        accessibilityLabel="Ticker"
+        onPress={
+          interactive ? () => onSectionPress?.({section: 'ticker'}) : undefined
+        }
+        style={tickerRect}>
         <ScrollingTicker
           config={{
             ...project.ticker,
@@ -266,7 +370,7 @@ export function NewsFramePreview({
           height={tickerRect.height}
           playing
         />
-      </View>
+      </SelectableRegion>
     </View>
   );
 }

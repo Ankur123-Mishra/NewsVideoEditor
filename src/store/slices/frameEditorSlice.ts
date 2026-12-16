@@ -7,6 +7,9 @@ import type {
   FrameId,
   HeadlinePosition,
   PictureSettings,
+  StudioKind,
+  StudioSection,
+  TemplateId,
   TransitionId,
 } from '../../types';
 
@@ -26,26 +29,49 @@ export const initialFrameEditorState: FrameEditorState = {
   picture: DEFAULT_PICTURE,
   headlines: {top: [], bottom: []},
   headlineSeconds: 4,
+  studioKind: 'videoFrame',
+  templateId: null,
+  selectedSection: 'video',
 };
 
 const frameEditorSlice = createSlice({
   name: 'frameEditor',
   initialState: initialFrameEditorState,
   reducers: {
-    hydrateFrameEditor(_state, action: PayloadAction<FrameEditorState>) {
+    hydrateFrameEditor(_state, action: PayloadAction<Partial<FrameEditorState>>) {
       return {
         ...initialFrameEditorState,
         ...action.payload,
-        picture: {...DEFAULT_PICTURE, ...action.payload.picture},
+        picture: {...DEFAULT_PICTURE, ...(action.payload.picture ?? {})},
         headlines: {
           ...initialFrameEditorState.headlines,
           ...(action.payload.headlines ?? {}),
         },
+        studioKind: action.payload.studioKind ?? initialFrameEditorState.studioKind,
+        templateId: action.payload.templateId ?? initialFrameEditorState.templateId,
+        selectedSection:
+          action.payload.selectedSection ??
+          initialFrameEditorState.selectedSection,
       };
     },
     setFrame(state, action: PayloadAction<FrameId>) {
+      state.studioKind = 'videoFrame';
+      state.templateId = null;
       state.frameId = action.payload;
       state.activeSlot = 0;
+      state.selectedSection = 'video';
+    },
+    setStudioTemplate(state, action: PayloadAction<TemplateId>) {
+      state.studioKind = 'template';
+      state.templateId = action.payload;
+      state.activeSlot = 0;
+      state.selectedSection = 'video';
+    },
+    setSelectedSection(state, action: PayloadAction<StudioSection>) {
+      state.selectedSection = action.payload;
+    },
+    setStudioKind(state, action: PayloadAction<StudioKind>) {
+      state.studioKind = action.payload;
     },
     setAspect(state, action: PayloadAction<FrameAspect>) {
       state.aspect = action.payload;
@@ -161,6 +187,9 @@ const frameEditorSlice = createSlice({
 export const {
   hydrateFrameEditor,
   setFrame,
+  setStudioTemplate,
+  setSelectedSection,
+  setStudioKind,
   setAspect,
   setActiveSlot,
   addClips,

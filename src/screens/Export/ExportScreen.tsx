@@ -163,7 +163,10 @@ export function ExportScreen() {
         title={isExporting ? 'Exporting…' : 'Export to Gallery'}
         onPress={onExport}
         loading={isExporting}
-        disabled={isExporting || !project.video}
+        disabled={
+          isExporting ||
+          !(project.video || project.slotVideos?.some(Boolean))
+        }
       />
     </View>
   );

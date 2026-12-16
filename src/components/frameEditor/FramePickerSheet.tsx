@@ -2,22 +2,33 @@ import React from 'react';
 import {Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import Video from 'react-native-video';
 import {FRAMES} from '../../frames/frames';
-import type {FrameId} from '../../types';
+import {getAllTemplates} from '../../templates';
+import {createProjectFromTemplate} from '../../store/slices/projectsSlice';
+import {NewsFramePreview} from '../templates/NewsFramePreview';
+import type {FrameId, StudioKind, TemplateId} from '../../types';
 import {Colors, Radii, Spacing} from '../../constants/theme';
 
 interface FramePickerSheetProps {
   visible: boolean;
-  selected: FrameId;
-  onSelect: (id: FrameId) => void;
+  studioKind: StudioKind;
+  selectedFrame: FrameId;
+  selectedTemplate: TemplateId | null;
+  onSelectFrame: (id: FrameId) => void;
+  onSelectTemplate: (id: TemplateId) => void;
   onClose: () => void;
 }
 
 export function FramePickerSheet({
   visible,
-  selected,
-  onSelect,
+  studioKind,
+  selectedFrame,
+  selectedTemplate,
+  onSelectFrame,
+  onSelectTemplate,
   onClose,
 }: FramePickerSheetProps) {
+  const templates = getAllTemplates();
+
   return (
     <Modal
       visible={visible}
@@ -28,39 +39,83 @@ export function FramePickerSheet({
       <View style={styles.sheet}>
         <View style={styles.handle} />
         <Text style={styles.title}>Choose frame</Text>
-        <ScrollView contentContainerStyle={styles.grid}>
-          {FRAMES.map(frame => {
-            const active = frame.id === selected;
-            return (
-              <Pressable
-                key={frame.id}
-                onPress={() => {
-                  onSelect(frame.id);
-                  onClose();
-                }}
-                style={[styles.card, active && styles.cardActive]}>
-                <View style={styles.thumb}>
-                  {visible ? (
-                    <Video
-                      source={frame.source}
-                      style={StyleSheet.absoluteFill}
-                      resizeMode="cover"
-                      paused
-                      muted
-                      controls={false}
-                    />
-                  ) : null}
-                  {active ? <View style={styles.activeBadge} /> : null}
-                </View>
-                <Text style={[styles.name, active && styles.nameActive]}>
-                  {frame.name}
-                </Text>
-                <Text style={styles.sub} numberOfLines={1}>
-                  {frame.subtitle}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Text style={styles.group}>Video frames</Text>
+          <View style={styles.grid}>
+            {FRAMES.map(frame => {
+              const active =
+                studioKind === 'videoFrame' && frame.id === selectedFrame;
+              return (
+                <Pressable
+                  key={frame.id}
+                  onPress={() => {
+                    onSelectFrame(frame.id);
+                    onClose();
+                  }}
+                  style={[styles.card, active && styles.cardActive]}>
+                  <View style={styles.thumb}>
+                    {visible ? (
+                      <Video
+                        source={frame.source}
+                        style={StyleSheet.absoluteFill}
+                        resizeMode="cover"
+                        paused
+                        muted
+                        controls={false}
+                      />
+                    ) : null}
+                    {active ? <View style={styles.activeBadge} /> : null}
+                  </View>
+                  <Text style={[styles.name, active && styles.nameActive]}>
+                    {frame.name}
+                  </Text>
+                  <Text style={styles.sub} numberOfLines={1}>
+                    {frame.subtitle}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Text style={styles.group}>News templates</Text>
+          <View style={styles.grid}>
+            {templates.map(template => {
+              const active =
+                studioKind === 'template' && template.id === selectedTemplate;
+              const previewProject = createProjectFromTemplate(
+                template.id,
+                template.name,
+              );
+              return (
+                <Pressable
+                  key={template.id}
+                  onPress={() => {
+                    onSelectTemplate(template.id);
+                    onClose();
+                  }}
+                  style={[styles.card, active && styles.cardActive]}>
+                  <View style={styles.thumb}>
+                    {visible ? (
+                      <NewsFramePreview
+                        template={template}
+                        project={previewProject}
+                        width={148}
+                        playing={false}
+                        showPlaceholderVideo
+                      />
+                    ) : null}
+                    {active ? <View style={styles.activeBadge} /> : null}
+                  </View>
+                  <Text style={[styles.name, active && styles.nameActive]}>
+                    {template.name}
+                  </Text>
+                  <Text style={styles.sub} numberOfLines={1}>
+                    {template.description}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </ScrollView>
         <Pressable onPress={onClose} style={styles.close}>
           <Text style={styles.closeText}>Cancel</Text>
@@ -81,7 +136,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 16,
     padding: Spacing.lg,
     paddingTop: Spacing.sm,
-    maxHeight: '80%',
+    maxHeight: '82%',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.08)',
   },
@@ -99,11 +154,24 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: Spacing.md,
   },
+  scroll: {
+    paddingBottom: Spacing.sm,
+  },
+  group: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+    marginTop: 4,
+  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     rowGap: Spacing.sm,
+    marginBottom: Spacing.md,
   },
   card: {
     width: '48%',
@@ -122,6 +190,8 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     overflow: 'hidden',
     backgroundColor: '#000',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   activeBadge: {
     position: 'absolute',

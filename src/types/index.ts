@@ -2,7 +2,8 @@ export type TemplateId =
   | 'breaking_news'
   | 'standard_news'
   | 'special_report'
-  | 'live_news';
+  | 'live_news'
+  | 'bharat_news_split_screen_001';
 
 export type TextAlign = 'left' | 'center' | 'right';
 
@@ -104,6 +105,8 @@ export interface VideoPlacement {
 export interface TemplateLayout {
   canvasAspectRatio: number;
   videoArea: RectLayout;
+  /** Extra video areas for multi-slot layered templates */
+  videoAreas?: RectLayout[];
   logoArea: RectLayout;
   headlineArea: RectLayout;
   secondaryHeadlineArea: RectLayout;
@@ -120,6 +123,9 @@ export interface NewsTemplate {
   previewColor: string;
   accentColor: string;
   layout: TemplateLayout;
+  /** classic = NewsFramePreview; layered = JSON + Figma assets */
+  renderMode?: 'classic' | 'layered';
+  videoSlotCount?: number;
   defaults: {
     headlines: HeadlineConfig;
     ticker: TickerConfig;
@@ -136,6 +142,8 @@ export interface EditorProject {
   createdAt: string;
   updatedAt: string;
   video: VideoAsset | null;
+  /** Per-slot media for multi-video layered templates (index 0 mirrors `video`) */
+  slotVideos?: (VideoAsset | null)[];
   videoPlacement: VideoPlacement;
   logo: LogoConfig;
   headlines: HeadlineConfig;
@@ -157,7 +165,7 @@ export interface ExportedVideoMeta {
 }
 
 export type RootStackParamList = {
-  FrameEditor: undefined;
+  FrameEditor: {projectId?: string} | undefined;
   FrameExport: undefined;
   Templates: undefined;
   VideoSelection: {templateId: TemplateId; projectId?: string};
@@ -218,6 +226,18 @@ export interface FrameHeadlines {
 
 export type FrameExportQuality = '480p' | '720p' | '1080p';
 
+/** Video-frame MP4s or JSON news templates — one Studio canvas. */
+export type StudioKind = 'videoFrame' | 'template';
+
+/** Click-select a canvas section, then edit it below the player. */
+export type StudioSection =
+  | 'video'
+  | 'headline'
+  | 'ticker'
+  | 'logo'
+  | 'graphics'
+  | 'background';
+
 export interface FrameEditorState {
   frameId: FrameId;
   aspect: FrameAspect;
@@ -230,4 +250,7 @@ export interface FrameEditorState {
   headlines: FrameHeadlines;
   /** seconds each headline stays on screen before the next one */
   headlineSeconds: number;
+  studioKind: StudioKind;
+  templateId: TemplateId | null;
+  selectedSection: StudioSection;
 }

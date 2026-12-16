@@ -2,6 +2,7 @@ import React, {useMemo, useState} from 'react';
 import {
   Alert,
   Dimensions,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -12,6 +13,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Video from 'react-native-video';
 import {AppButton} from '../../components/common/AppButton';
 import {NewsFramePreview} from '../../components/templates/NewsFramePreview';
+import {LayeredTemplatePlayer} from '../../components/templates/LayeredTemplatePlayer';
 import {getTemplateById} from '../../templates';
 import {pickVideoFromGallery} from '../../services/gallery/mediaPicker';
 import {useAppDispatch, useAppSelector} from '../../hooks/redux';
@@ -37,21 +39,34 @@ export function VideoSelectionScreen() {
       ? s.projects.items.find(p => p.id === route.params.projectId)
       : null,
   );
-  
+
   const template = getTemplateById(route.params.templateId);
-  const [video, setVideo] = useState<VideoAsset | null>(existing?.video ?? null);
-  const [playing, setPlaying] = useState(false);
+  const slotCount = template?.videoSlotCount ?? 1;
+
+  const [slotVideos, setSlotVideos] = useState<(VideoAsset | null)[]>(() => {
+    if (existing?.slotVideos?.length) {
+      return [...existing.slotVideos];
+    }
+    if (existing?.video) {
+      return [existing.video, ...Array.from({length: Math.max(0, slotCount - 1)}, () => null)];
+    }
+    return Array.from({length: slotCount}, () => null);
+  });
+  const [playing, setPlaying] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [activeSlot, setActiveSlot] = useState(0);
 
   const draftProject = useMemo(() => {
     const base =
       existing ??
       createProjectFromTemplate(route.params.templateId, template?.name);
+    const primary = slotVideos[0] ?? null;
     return {
       ...base,
-      video,
+      video: primary,
+      slotVideos,
     };
-  }, [existing, route.params.templateId, template?.name, video]);
+  }, [existing, route.params.templateId, template?.name, slotVideos]);
 
   if (!template) {
     return (
@@ -62,13 +77,24 @@ export function VideoSelectionScreen() {
   }
 
   const previewWidth = Dimensions.get('window').width - Spacing.lg * 2;
+  const filledCount = slotVideos.filter(Boolean).length;
+  const allRequiredFilled = filledCount >= Math.min(slotCount, 1);
+  const activeVideo = slotVideos[activeSlot];
 
-  const onPick = async () => {
+  const onPickSlot = async (slot: number) => {
     try {
       setBusy(true);
       const picked = await pickVideoFromGallery();
       if (picked) {
-        setVideo(picked);
+        setSlotVideos(prev => {
+          const next = [...prev];
+          while (next.length < slotCount) {
+            next.push(null);
+          }
+          next[slot] = picked;
+          return next;
+        });
+        setActiveSlot(slot);
         setPlaying(false);
       }
     } catch (e) {
@@ -79,15 +105,21 @@ export function VideoSelectionScreen() {
   };
 
   const onContinue = async () => {
-    if (!video) {
-      Alert.alert('Video required', 'Please select a video from your gallery.');
+    if (!allRequiredFilled) {
+      Alert.alert(
+        'Video required',
+        slotCount > 1
+          ? 'Please add at least video 1. You can fill video 2 in the editor.'
+          : 'Please select a video from your gallery.',
+      );
       return;
     }
     try {
       setBusy(true);
       const project = {
         ...draftProject,
-        video,
+        video: slotVideos[0] ?? null,
+        slotVideos,
         updatedAt: new Date().toISOString(),
       };
       dispatch(upsertLocalProject(project));
@@ -102,73 +134,109 @@ export function VideoSelectionScreen() {
 
   return (
     <View style={[styles.root, {paddingBottom: insets.bottom + 16}]}>
-      <View style={styles.previewBlock}>
-        <NewsFramePreview
-          template={template}
-          project={draftProject}
-          width={previewWidth}
-          playing={playing}
-          muted={false}
-        />
-      </View>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <View style={styles.previewBlock}>
+          {template.renderMode === 'layered' ? (
+            <LayeredTemplatePlayer
+              template={template}
+              project={draftProject}
+              width={previewWidth}
+              playing={playing}
+              onPlayingChange={setPlaying}
+              muted={false}
+              autoPlay
+            />
+          ) : (
+            <NewsFramePreview
+              template={template}
+              project={draftProject}
+              width={previewWidth}
+              playing={playing}
+              muted={false}
+            />
+          )}
+        </View>
 
-      <View style={styles.panel}>
         <Text style={styles.title}>{template.name}</Text>
         <Text style={styles.subtitle}>
-          Import an MP4/MOV clip. It will be placed inside the template video
-          area. Landscape and portrait are supported.
+          {slotCount > 1
+            ? `Is template me ${slotCount} video slots hain. Har slot me gallery se clip set karein.`
+            : 'Import an MP4/MOV clip. It will be placed inside the template video area.'}
         </Text>
 
-        {video ? (
-          <View style={styles.metaCard}>
-            <Text style={styles.metaLabel}>Selected video</Text>
-            <Text style={styles.metaValue} numberOfLines={1}>
-              {video.fileName}
-            </Text>
-            <Text style={styles.metaSub}>
-              {formatDuration(video.duration)} · {video.width}×{video.height}
-            </Text>
-            <View style={styles.row}>
-              <AppButton
-                title={playing ? 'Pause' : 'Play'}
-                variant="secondary"
-                onPress={() => setPlaying(p => !p)}
-                style={styles.half}
-              />
-              <AppButton
-                title="Replace"
-                variant="ghost"
-                onPress={onPick}
-                loading={busy}
-                style={styles.half}
-              />
+        {Array.from({length: slotCount}, (_, slot) => {
+          const video = slotVideos[slot];
+          return (
+            <View key={`slot_${slot}`} style={styles.metaCard}>
+              <Text style={styles.metaLabel}>Video {slot + 1}</Text>
+              {video ? (
+                <>
+                  <Text style={styles.metaValue} numberOfLines={1}>
+                    {video.fileName}
+                  </Text>
+                  <Text style={styles.metaSub}>
+                    {formatDuration(video.duration)} · {video.width}×{video.height}
+                  </Text>
+                  <View style={styles.row}>
+                    <AppButton
+                      title={playing && activeSlot === slot ? 'Pause' : 'Play'}
+                      variant="secondary"
+                      onPress={() => {
+                        setActiveSlot(slot);
+                        setPlaying(p => (activeSlot === slot ? !p : true));
+                      }}
+                      style={styles.half}
+                    />
+                    <AppButton
+                      title="Replace"
+                      variant="ghost"
+                      onPress={() => onPickSlot(slot)}
+                      loading={busy}
+                      style={styles.half}
+                    />
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.metaSub}>
+                    {slot === 0
+                      ? 'Required — gallery se clip choose karein.'
+                      : 'Optional abhi — editor me bhi add kar sakte ho.'}
+                  </Text>
+                  <AppButton
+                    title={`Select Video ${slot + 1}`}
+                    onPress={() => onPickSlot(slot)}
+                    loading={busy}
+                  />
+                </>
+              )}
             </View>
-          </View>
-        ) : (
-          <View style={styles.metaCard}>
-            <Text style={styles.metaLabel}>No video selected</Text>
-            <Text style={styles.metaSub}>
-              Choose a clip from your device gallery to continue.
-            </Text>
-          </View>
-        )}
+          );
+        })}
 
-        {!video ? (
-          <AppButton title="Select Video" onPress={onPick} loading={busy} />
-        ) : (
-          <AppButton title="Open Editor" onPress={onContinue} loading={busy} />
-        )}
-      </View>
+        <AppButton
+          title="Open Editor"
+          onPress={onContinue}
+          loading={busy}
+          disabled={!allRequiredFilled}
+        />
+      </ScrollView>
 
-      {/* Hidden raw player probe keeps duration accurate on some devices */}
-      {video?.uri ? (
+      {activeVideo?.uri ? (
         <Video
-          source={{uri: video.uri}}
+          source={{uri: activeVideo.uri}}
           style={styles.hidden}
           paused
           onLoad={meta => {
-            if (meta.duration && (!video.duration || video.duration <= 0)) {
-              setVideo({...video, duration: meta.duration});
+            if (meta.duration && (!activeVideo.duration || activeVideo.duration <= 0)) {
+              setSlotVideos(prev => {
+                const next = [...prev];
+                const cur = next[activeSlot];
+                if (cur) {
+                  next[activeSlot] = {...cur, duration: meta.duration};
+                }
+                return next;
+              });
             }
           }}
         />
@@ -184,12 +252,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
   },
+  scroll: {
+    paddingBottom: Spacing.xl,
+  },
   previewBlock: {
     alignItems: 'center',
     marginBottom: Spacing.lg,
-  },
-  panel: {
-    flex: 1,
   },
   title: {
     ...Typography.title,

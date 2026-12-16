@@ -37,44 +37,44 @@ export function EditorPanels({
   const [tickerDraft, setTickerDraft] = useState('');
 
   if (tool === 'video') {
+    const slotCount = Math.max(1, project.slotVideos?.length ?? 1);
     return (
       <ScrollView style={styles.panel} contentContainerStyle={styles.pad}>
-        <FieldLabel>Video 1</FieldLabel>
-        <Text style={styles.hint} numberOfLines={1}>
-          {project.video?.fileName ?? 'No video'}
-        </Text>
-        <View style={styles.row}>
-          <AppButton
-            title="Import / Replace"
-            onPress={async () => {
-              const video = await pickVideoFromGallery();
-              if (video) {
-                onChange({video});
-              }
-            }}
-            style={styles.flex}
-          />
-        </View>
-        {project.templateId === 'reporter_news_001' ? (
-          <>
-            <FieldLabel>Video 2</FieldLabel>
-            <Text style={styles.hint} numberOfLines={1}>
-              {project.videoSecondary?.fileName ?? 'No video'}
-            </Text>
-            <View style={styles.row}>
-              <AppButton
-                title="Import / Replace Video 2"
-                onPress={async () => {
-                  const video = await pickVideoFromGallery();
-                  if (video) {
-                    onChange({videoSecondary: video});
-                  }
-                }}
-                style={styles.flex}
-              />
+        {Array.from({length: slotCount}, (_, slot) => {
+          const current =
+            project.slotVideos?.[slot] ?? (slot === 0 ? project.video : null);
+          return (
+            <View key={`edit_slot_${slot}`} style={{marginBottom: Spacing.md}}>
+              <FieldLabel>
+                {slotCount > 1 ? `Video slot ${slot + 1}` : 'Source video'}
+              </FieldLabel>
+              <Text style={styles.hint} numberOfLines={1}>
+                {current?.fileName ?? 'No video'}
+              </Text>
+              <View style={styles.row}>
+                <AppButton
+                  title="Import / Replace"
+                  onPress={async () => {
+                    const video = await pickVideoFromGallery();
+                    if (!video) {
+                      return;
+                    }
+                    const nextSlots = [...(project.slotVideos ?? [])];
+                    while (nextSlots.length < slotCount) {
+                      nextSlots.push(null);
+                    }
+                    nextSlots[slot] = video;
+                    onChange({
+                      slotVideos: nextSlots,
+                      video: slot === 0 ? video : project.video ?? nextSlots[0],
+                    });
+                  }}
+                  style={styles.flex}
+                />
+              </View>
             </View>
-          </>
-        ) : null}
+          );
+        })}
         <FieldLabel>Fit mode</FieldLabel>
         <View style={styles.row}>
           {(['fit', 'fill', 'crop'] as VideoFitMode[]).map(mode => (
@@ -182,6 +182,19 @@ export function EditorPanels({
   if (tool === 'headline') {
     return (
       <ScrollView style={styles.panel} contentContainerStyle={styles.pad}>
+        <FieldLabel>Top label (बड़ी खबर)</FieldLabel>
+        <TextInput
+          style={styles.input}
+          value={project.graphics.breakingText}
+          onChangeText={breakingText =>
+            onChange({
+              graphics: {...project.graphics, breakingText},
+            })
+          }
+          placeholderTextColor={Colors.textMuted}
+          placeholder="बड़ी खबर"
+          multiline
+        />
         <FieldLabel>Main headline</FieldLabel>
         <TextInput
           style={styles.input}
@@ -209,7 +222,7 @@ export function EditorPanels({
             })
           }
         />
-        <FieldLabel>Secondary headline</FieldLabel>
+        <FieldLabel>Ticker side label (ताज़ा समाचार)</FieldLabel>
         <TextInput
           style={styles.input}
           value={project.headlines.secondary.text}
