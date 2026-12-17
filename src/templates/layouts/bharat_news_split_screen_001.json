@@ -43,9 +43,7 @@
         "width": 2048,
         "height": 1152
       },
-      "fit": "cover",
-      "muted": true,
-      "loop": true
+      "fit": "cover"
     },
     {
       "id": "top_headline_panel",
@@ -130,7 +128,7 @@
         "glowColor": "#FFDF48",
         "borderGlow": true
       },
-      "asset": "top_banner.png"
+      "chromeAsset": "top_banner.png"
     },
     {
       "id": "channel_logo",
@@ -147,7 +145,8 @@
         "height": 190
       },
       "fit": "contain",
-      "lockAspectRatio": true
+      "lockAspectRatio": true,
+      "asset": "channel_logo.png"
     },
     {
       "id": "video_slot_1",
@@ -324,7 +323,7 @@
         "seamless": true,
         "duplicateContentForLoop": true
       },
-      "asset": "bottom_banner.png"
+      "chromeAsset": "bottom_banner.png"
     }
   ],
   "editableFields": [
@@ -487,15 +486,12 @@
       "separatorMovesWithText": true
     }
   },
-  "assetBundle": {
-    "folder": "src/assets/templates/reporter_news_001",
-    "files": {
-      "background": "background.mp4",
-      "top_banner": "top_banner.png",
-      "bottom_banner": "bottom_banner.png",
-      "channel_logo": "channel_logo.png",
-      "video_slot_1_placeholder": "video_slot_1_placeholder.png",
-      "video_slot_2_placeholder": "video_slot_2_placeholder.png"
-    }
+  "bundledAssets": {
+    "background": "background.mp4",
+    "topBanner": "top_banner.png",
+    "bottomBanner": "bottom_banner.png",
+    "channelLogo": "channel_logo.png",
+    "videoSlot1Placeholder": "video_slot_1_placeholder.png",
+    "videoSlot2Placeholder": "video_slot_2_placeholder.png"
   }
 }

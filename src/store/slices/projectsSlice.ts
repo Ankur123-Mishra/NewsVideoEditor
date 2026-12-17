@@ -27,6 +27,7 @@ export function createProjectFromTemplate(
     throw new Error(`Unknown template: ${templateId}`);
   }
   const now = new Date().toISOString();
+  const slotCount = template.videoSlotCount ?? 1;
   return {
     id: createId('prj'),
     name: name ?? `${template.name} Project`,
@@ -34,6 +35,7 @@ export function createProjectFromTemplate(
     createdAt: now,
     updatedAt: now,
     video: null,
+    slotVideos: Array.from({length: slotCount}, () => null),
     videoPlacement: {
       fitMode: 'fill',
       scale: 1,

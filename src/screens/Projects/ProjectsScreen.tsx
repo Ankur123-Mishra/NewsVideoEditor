@@ -46,7 +46,7 @@ export function ProjectsScreen() {
             project={item}
             onPress={() => {
               dispatch(setActiveProject(item.id));
-              navigation.navigate('Editor', {projectId: item.id});
+              navigation.navigate('FrameEditor', {projectId: item.id});
             }}
             onLongPress={() => {
               Alert.alert(item.name, 'Choose an action', [

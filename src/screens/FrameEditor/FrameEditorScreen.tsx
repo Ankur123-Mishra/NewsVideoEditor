@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -11,6 +11,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {RouteProp, useNavigation, useRoute} from '@react-navigation/native';
+import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {FramePlayer} from '../../components/frameEditor/FramePlayer';
 import {FramePickerSheet} from '../../components/frameEditor/FramePickerSheet';
 import {AddMediaSheet} from '../../components/frameEditor/AddMediaSheet';
@@ -24,6 +26,10 @@ import {HeadlineSection} from '../../components/frameEditor/HeadlineSection';
 import {CollapsibleCard} from '../../components/frameEditor/CollapsibleCard';
 import {TransitionSection} from '../../components/frameEditor/TransitionSection';
 import {PictureSection} from '../../components/frameEditor/PictureSection';
+import {TimelineBar} from '../../components/frameEditor/TimelineBar';
+import {LayeredTemplatePlayer} from '../../components/templates/LayeredTemplatePlayer';
+import {NewsFramePreview} from '../../components/templates/NewsFramePreview';
+import {EditorPanels} from '../../components/editor/EditorPanels';
 import {
   ExportCancelledError,
   cancelFrameExport,
@@ -31,6 +37,7 @@ import {
 } from '../../services/rendering/frameExportService';
 import {getFrame} from '../../frames/frames';
 import {getTransitionLabel} from '../../frames/transitions';
+import {getTemplateById} from '../../templates';
 import {useAppDispatch, useAppSelector} from '../../hooks/redux';
 import {
   addClips,
@@ -47,6 +54,8 @@ import {
   setFrame,
   setHeadlineSeconds,
   setPicture,
+  setSelectedSection,
+  setStudioTemplate,
   setTransition,
   updateClipDuration,
   updateClipPreview,
@@ -59,6 +68,7 @@ import {
 } from '../../services/storage/frameEditorStorage';
 import {
   pickClipsFromGallery,
+  pickVideoFromGallery,
   recordClipWithCamera,
 } from '../../services/gallery/mediaPicker';
 import {
@@ -66,11 +76,25 @@ import {
   setPreviewProcessingPaused,
 } from '../../services/video/previewProxy';
 import {fileExists} from '../../services/storage/fileStorage';
+import {
+  createProjectFromTemplate,
+  loadProjects,
+  saveProject,
+  selectActiveProject,
+  setActiveProject,
+  upsertLocalProject,
+} from '../../store/slices/projectsSlice';
+import {setIsPlaying} from '../../store/slices/editorSlice';
 import type {
+  EditorProject,
   FrameAspect,
   FrameClip,
   FrameExportQuality,
+  RootStackParamList,
+  StudioSection,
+  TemplateId,
   TransitionId,
+  VideoAsset,
 } from '../../types';
 import {Colors, Radii, Spacing} from '../../constants/theme';
 
@@ -79,13 +103,51 @@ const ASPECTS: {id: FrameAspect; label: string}[] = [
   {id: '9:16', label: '9:16'},
 ];
 
+const SECTION_LABEL: Record<StudioSection, string> = {
+  video: 'Video',
+  headline: 'Headline',
+  ticker: 'Ticker',
+  logo: 'Logo',
+  graphics: 'Graphics',
+  background: 'Background',
+};
+
+type Nav = NativeStackNavigationProp<RootStackParamList, 'FrameEditor'>;
+type Route = RouteProp<RootStackParamList, 'FrameEditor'>;
+
+function clipToVideo(clip: FrameClip): VideoAsset {
+  return {
+    uri: clip.uri,
+    localPath: clip.uri,
+    duration: clip.duration,
+    width: 1280,
+    height: 720,
+    fileName: clip.fileName,
+  };
+}
+
 export function FrameEditorScreen() {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
+  const navigation = useNavigation<Nav>();
+  const route = useRoute<Route>();
   const {width: winW, height: winH} = useWindowDimensions();
 
   const editor = useAppSelector(s => s.frameEditor);
+  const isPlaying = useAppSelector(s => s.editor.isPlaying);
+  const projectFromStore = useAppSelector(s => {
+    const id = route.params?.projectId;
+    if (id) {
+      return s.projects.items.find(p => p.id === id) ?? selectActiveProject(s);
+    }
+    return selectActiveProject(s);
+  });
+
   const frame = getFrame(editor.frameId);
+  const template = editor.templateId
+    ? getTemplateById(editor.templateId)
+    : undefined;
+  const isTemplate = editor.studioKind === 'template' && !!template;
 
   const [hydrated, setHydrated] = useState(false);
   const [framePickerOpen, setFramePickerOpen] = useState(false);
@@ -96,8 +158,14 @@ export function FrameEditorScreen() {
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState('');
+  const [classicTime, setClassicTime] = useState(0);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const projectSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renderer = useRef<HeadlineImageRendererHandle>(null);
+
+  useEffect(() => {
+    dispatch(loadProjects());
+  }, [dispatch]);
 
   // ---- autosave --------------------------------------------------------
   useEffect(() => {
@@ -136,6 +204,98 @@ export function FrameEditorScreen() {
     };
   }, [editor, hydrated]);
 
+  useEffect(() => {
+    if (!hydrated) {
+      return;
+    }
+    const projectId = route.params?.projectId;
+    if (!projectId) {
+      return;
+    }
+    const found = projectFromStore;
+    if (!found || found.id !== projectId) {
+      return;
+    }
+    dispatch(setActiveProject(found.id));
+    dispatch(setStudioTemplate(found.templateId));
+  }, [dispatch, hydrated, projectFromStore, route.params?.projectId]);
+
+  const templateProject: EditorProject | null = useMemo(() => {
+    if (!isTemplate || !template) {
+      return null;
+    }
+    if (projectFromStore?.templateId === template.id) {
+      return projectFromStore;
+    }
+    return null;
+  }, [isTemplate, projectFromStore, template]);
+
+  useEffect(() => {
+    if (!hydrated || !isTemplate || !template) {
+      return;
+    }
+    if (projectFromStore?.templateId === template.id) {
+      return;
+    }
+    const next = createProjectFromTemplate(template.id, template.name);
+    dispatch(upsertLocalProject(next));
+    dispatch(setActiveProject(next.id));
+  }, [
+    dispatch,
+    hydrated,
+    isTemplate,
+    projectFromStore?.templateId,
+    template,
+  ]);
+
+  useEffect(() => {
+    if (!isTemplate || !templateProject) {
+      return;
+    }
+    if (projectSaveTimer.current) {
+      clearTimeout(projectSaveTimer.current);
+    }
+    projectSaveTimer.current = setTimeout(() => {
+      dispatch(saveProject(templateProject)).catch(() => undefined);
+    }, 700);
+    return () => {
+      if (projectSaveTimer.current) {
+        clearTimeout(projectSaveTimer.current);
+      }
+    };
+  }, [dispatch, isTemplate, templateProject]);
+
+  const patchTemplateProject = (patch: Partial<EditorProject>) => {
+    if (!templateProject) {
+      return;
+    }
+    dispatch(
+      upsertLocalProject({
+        ...templateProject,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      }),
+    );
+  };
+
+  const assignSlotVideo = (slot: number, video: VideoAsset) => {
+    if (!templateProject || !template) {
+      return;
+    }
+    const slotCount = template.videoSlotCount ?? 1;
+    const nextSlots = [...(templateProject.slotVideos ?? [])];
+    while (nextSlots.length < slotCount) {
+      nextSlots.push(null);
+    }
+    nextSlots[slot] = video;
+    patchTemplateProject({
+      slotVideos: nextSlots,
+      video: slot === 0 ? video : templateProject.video ?? nextSlots[0],
+    });
+    dispatch(setActiveSlot(slot));
+    dispatch(setSelectedSection('video'));
+  };
+
   // ---- actions ---------------------------------------------------------
   const runPicker = useCallback(
     async (slot: number, picker: () => Promise<FrameClip[]>) => {
@@ -147,6 +307,13 @@ export function FrameEditorScreen() {
         setTimeout(resolve, Platform.OS === 'ios' ? 400 : 80),
       );
       try {
+        if (isTemplate) {
+          const video = await pickVideoFromGallery();
+          if (video) {
+            assignSlotVideo(slot, video);
+          }
+          return;
+        }
         const clips = await picker();
         if (clips.length > 0) {
           dispatch(addClips({slot, clips}));
@@ -161,15 +328,37 @@ export function FrameEditorScreen() {
         setBusy(false);
       }
     },
-    [dispatch],
+    // assignSlotVideo closes over current project; recreate when it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dispatch, isTemplate, templateProject, template],
   );
+
+  const onTemplateSlotPress = (slot: number) => {
+    dispatch(setActiveSlot(slot));
+    dispatch(setSelectedSection('video'));
+    const media =
+      templateProject?.slotVideos?.[slot] ??
+      (slot === 0 ? templateProject?.video : null);
+    if (!media) {
+      setAddSlot(slot);
+    }
+  };
 
   const onSlotPress = (slot: number) => {
     dispatch(setActiveSlot(slot));
+    dispatch(setSelectedSection('video'));
     const clips = editor.clipsBySlot[String(slot)] ?? [];
     if (clips.length === 0) {
       setAddSlot(slot);
     }
+  };
+
+  const onSectionPress = (press: {section: StudioSection; slot?: number}) => {
+    if (press.section === 'video') {
+      onTemplateSlotPress(press.slot ?? 0);
+      return;
+    }
+    dispatch(setSelectedSection(press.section));
   };
 
   const onClipDuration = useCallback(
@@ -182,7 +371,7 @@ export function FrameEditorScreen() {
   // Build a 720p-class preview proxy for heavy / 4K clips so three slots can
   // play together without the decoder dropping frames or blanking a slot.
   useEffect(() => {
-    if (!hydrated) {
+    if (!hydrated || isTemplate) {
       return;
     }
     let cancelled = false;
@@ -221,7 +410,7 @@ export function FrameEditorScreen() {
     return () => {
       cancelled = true;
     };
-  }, [dispatch, editor.clipsBySlot, hydrated]);
+  }, [dispatch, editor.clipsBySlot, hydrated, isTemplate]);
 
   const onSelectTransition = (id: TransitionId) => {
     dispatch(setTransition(id));
@@ -249,9 +438,25 @@ export function FrameEditorScreen() {
   const hasClips = Object.values(editor.clipsBySlot).some(
     list => list.length > 0,
   );
+  const templateHasVideo = !!(
+    templateProject?.video || templateProject?.slotVideos?.some(Boolean)
+  );
 
-  /** Opens the export quality modal. */
-  const openExport = () => {
+  /** Video-frame export stays on this screen. Custom templates use Export. */
+  const openExport = async () => {
+    if (isTemplate) {
+      if (!templateHasVideo || !templateProject) {
+        Alert.alert(
+          'Add a video first',
+          'Tap a video slot on the frame and add at least one clip before exporting.',
+        );
+        return;
+      }
+      dispatch(upsertLocalProject(templateProject));
+      await dispatch(saveProject(templateProject)).unwrap();
+      navigation.navigate('Export', {projectId: templateProject.id});
+      return;
+    }
     if (!hasClips) {
       Alert.alert(
         'Add a video first',
@@ -307,12 +512,49 @@ export function FrameEditorScreen() {
     cancelFrameExport().catch(() => undefined);
   };
 
+  const cameraThenAssign = async (slot: number) => {
+    if (!isTemplate) {
+      return runPicker(slot, recordClipWithCamera);
+    }
+    setBusy(true);
+    setAddSlot(null);
+    await new Promise<void>(resolve =>
+      setTimeout(resolve, Platform.OS === 'ios' ? 400 : 80),
+    );
+    try {
+      const clips = await recordClipWithCamera();
+      const clip = clips[0];
+      if (clip) {
+        assignSlotVideo(slot, clipToVideo(clip));
+      }
+    } catch (e) {
+      Alert.alert(
+        'Could not add media',
+        e instanceof Error ? e.message : 'Unknown error',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // ---- layout ----------------------------------------------------------
   const previewMaxWidth = winW - Spacing.lg * 2;
   const previewMaxHeight = Math.max(
     180,
-    Math.min(winH * (editor.aspect === '9:16' ? 0.42 : 0.34), 420),
+    Math.min(
+      winH * (editor.aspect === '9:16' && !isTemplate ? 0.42 : 0.34),
+      420,
+    ),
   );
+
+  const frameLabel = isTemplate ? template?.name ?? 'Template' : frame.name;
+  const templatePreviewPlaying =
+    isPlaying &&
+    !framePickerOpen &&
+    addSlot === null &&
+    !busy &&
+    !qualityOpen &&
+    !exporting;
 
   return (
     <KeyboardAvoidingView
@@ -328,196 +570,385 @@ export function FrameEditorScreen() {
           styles.screen,
           {paddingTop: insets.top, paddingBottom: insets.bottom},
         ]}>
-      <View style={styles.topBar}>
-        <Pressable onPress={onNewVideo} hitSlop={10} style={styles.topSide}>
-          <Text style={styles.topMuted}>New</Text>
-        </Pressable>
-        <View style={styles.titleWrap}>
-          <View style={styles.titleDot} />
-          <Text style={styles.screenTitle}>Studio</Text>
-        </View>
-        <Pressable onPress={openExport} style={styles.exportPill}>
-          <Text style={styles.exportPillText}>Export</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.toolsRow}>
-        <Pressable
-          style={styles.frameBtn}
-          onPress={() => setFramePickerOpen(true)}>
-          <View style={styles.frameSwatch} />
-          <View style={styles.frameBtnCopy}>
-            <Text style={styles.frameBtnLabel}>FRAME</Text>
-            <Text style={styles.frameBtnValue} numberOfLines={1}>
-              {frame.name}
-            </Text>
+        <View style={styles.topBar}>
+          <Pressable onPress={onNewVideo} hitSlop={10} style={styles.topSide}>
+            <Text style={styles.topMuted}>New</Text>
+          </Pressable>
+          <View style={styles.titleWrap}>
+            <View style={styles.titleDot} />
+            <Text style={styles.screenTitle}>Studio</Text>
           </View>
-          <Text style={styles.frameBtnChevron}>›</Text>
-        </Pressable>
-
-        <View style={styles.aspectGroup}>
-          {ASPECTS.map(a => {
-            const active = editor.aspect === a.id;
-            return (
-              <Pressable
-                key={a.id}
-                onPress={() => dispatch(setAspect(a.id))}
-                style={[styles.aspectBtn, active && styles.aspectBtnActive]}>
-                <View
-                  style={[
-                    styles.aspectIcon,
-                    a.id === '16:9' ? styles.iconWide : styles.iconTall,
-                    active && styles.aspectIconActive,
-                  ]}
-                />
-                <Text
-                  style={[styles.aspectText, active && styles.aspectTextActive]}>
-                  {a.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+          <Pressable onPress={openExport} style={styles.exportPill}>
+            <Text style={styles.exportPillText}>Export</Text>
+          </Pressable>
         </View>
-      </View>
 
-      <View style={styles.playerWrap}>
-        <FramePlayer
-          frame={frame}
+        <View style={styles.toolsRow}>
+          <Pressable
+            style={styles.frameBtn}
+            onPress={() => setFramePickerOpen(true)}>
+            <View style={styles.frameSwatch} />
+            <View style={styles.frameBtnCopy}>
+              <Text style={styles.frameBtnLabel}>FRAME</Text>
+              <Text style={styles.frameBtnValue} numberOfLines={1}>
+                {frameLabel}
+              </Text>
+            </View>
+            <Text style={styles.frameBtnChevron}>›</Text>
+          </Pressable>
+
+          {!isTemplate ? (
+            <View style={styles.aspectGroup}>
+              {ASPECTS.map(a => {
+                const active = editor.aspect === a.id;
+                return (
+                  <Pressable
+                    key={a.id}
+                    onPress={() => dispatch(setAspect(a.id))}
+                    style={[styles.aspectBtn, active && styles.aspectBtnActive]}>
+                    <View
+                      style={[
+                        styles.aspectIcon,
+                        a.id === '16:9' ? styles.iconWide : styles.iconTall,
+                        active && styles.aspectIconActive,
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.aspectText,
+                        active && styles.aspectTextActive,
+                      ]}>
+                      {a.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => navigation.navigate('Projects')}
+              style={styles.newBtn}>
+              <Text style={styles.newBtnText}>Projects</Text>
+            </Pressable>
+          )}
+        </View>
+
+        <View style={styles.playerWrap}>
+          {isTemplate ? (
+            template && templateProject ? (
+              template.renderMode === 'layered' ? (
+                <LayeredTemplatePlayer
+                  template={template}
+                  project={templateProject}
+                  width={previewMaxWidth}
+                  playing={templatePreviewPlaying}
+                  onPlayingChange={playing => dispatch(setIsPlaying(playing))}
+                  muted={false}
+                  autoPlay
+                  interactive
+                  activeSlot={editor.activeSlot}
+                  selectedSection={editor.selectedSection}
+                  onSectionPress={onSectionPress}
+                />
+              ) : (
+                <>
+                  <NewsFramePreview
+                    template={template}
+                    project={templateProject}
+                    width={previewMaxWidth}
+                    playing={templatePreviewPlaying}
+                    muted={false}
+                    interactive
+                    activeSlot={editor.activeSlot}
+                    selectedSection={editor.selectedSection}
+                    onSectionPress={onSectionPress}
+                  />
+                  <View style={styles.classicTransport}>
+                    <TimelineBar
+                      playing={templatePreviewPlaying}
+                      time={classicTime}
+                      duration={Math.max(
+                        templateProject.video?.duration ?? 15,
+                        15,
+                      )}
+                      onTogglePlay={() =>
+                        dispatch(setIsPlaying(!isPlaying))
+                      }
+                      onSeek={setClassicTime}
+                      onSeekEnd={setClassicTime}
+                    />
+                  </View>
+                </>
+              )
+            ) : (
+              <Text style={styles.loadingFrame}>Loading frame…</Text>
+            )
+          ) : (
+            <FramePlayer
+              frame={frame}
+              aspect={editor.aspect}
+              clipsBySlot={editor.clipsBySlot}
+              activeSlot={editor.activeSlot}
+              transition={editor.transition}
+              picture={editor.picture}
+              headlines={editor.headlines}
+              headlineSeconds={editor.headlineSeconds}
+              previewToken={previewToken}
+              maxWidth={previewMaxWidth}
+              maxHeight={previewMaxHeight}
+              onSlotPress={onSlotPress}
+              onClipDuration={onClipDuration}
+              selectedSection={editor.selectedSection}
+              onHeadlinePress={() => dispatch(setSelectedSection('headline'))}
+              forcePaused={
+                qualityOpen ||
+                framePickerOpen ||
+                exporting ||
+                addSlot !== null ||
+                busy
+              }
+            />
+          )}
+        </View>
+
+        <Text style={styles.editHint}>
+          Tap a section on the frame to edit ·{' '}
+          {SECTION_LABEL[editor.selectedSection]}
+        </Text>
+
+        <ScrollView
+          style={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}>
+          {isTemplate && template && templateProject ? (
+            <>
+              {editor.selectedSection === 'video' ? (
+                <>
+                  <Text style={styles.sectionLabel}>Video slots</Text>
+                  {Array.from(
+                    {length: template.videoSlotCount ?? 1},
+                    (_, slot) => {
+                      const media =
+                        templateProject.slotVideos?.[slot] ??
+                        (slot === 0 ? templateProject.video : null);
+                      return (
+                        <Pressable
+                          key={`tpl_slot_${slot}`}
+                          onPress={() => onTemplateSlotPress(slot)}
+                          style={[
+                            styles.slotCard,
+                            editor.activeSlot === slot && styles.slotCardActive,
+                          ]}>
+                          <Text style={styles.slotTitle}>
+                            {(template.videoSlotCount ?? 1) > 1
+                              ? `Video ${slot + 1}`
+                              : 'Video'}
+                          </Text>
+                          <Text style={styles.slotSub} numberOfLines={1}>
+                            {media?.fileName ?? 'Tap to add media'}
+                          </Text>
+                          <Pressable
+                            style={styles.slotAdd}
+                            onPress={() => {
+                              dispatch(setActiveSlot(slot));
+                              setAddSlot(slot);
+                            }}>
+                            <Text style={styles.slotAddText}>
+                              {media ? 'Replace' : 'Add media'}
+                            </Text>
+                          </Pressable>
+                        </Pressable>
+                      );
+                    },
+                  )}
+                  <View style={styles.panelCard}>
+                    <EditorPanels
+                      tool="video"
+                      project={templateProject}
+                      onChange={patchTemplateProject}
+                      isPlaying={isPlaying}
+                      onTogglePlay={() => dispatch(setIsPlaying(!isPlaying))}
+                    />
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.sectionLabel}>
+                    {SECTION_LABEL[editor.selectedSection]}
+                  </Text>
+                  <View style={styles.panelCard}>
+                    <EditorPanels
+                      tool={editor.selectedSection}
+                      project={templateProject}
+                      onChange={patchTemplateProject}
+                      isPlaying={isPlaying}
+                      onTogglePlay={() => dispatch(setIsPlaying(!isPlaying))}
+                    />
+                  </View>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {editor.selectedSection === 'headline' ? (
+                <>
+                  <Text style={styles.sectionLabel}>Headlines</Text>
+                  <HeadlineSection
+                    headlines={editor.headlines}
+                    seconds={editor.headlineSeconds}
+                    onAdd={(position, id) =>
+                      dispatch(addHeadline({position, id}))
+                    }
+                    onChange={(position, id, text) =>
+                      dispatch(updateHeadline({position, id, text}))
+                    }
+                    onRemove={(position, id) =>
+                      dispatch(removeHeadline({position, id}))
+                    }
+                    onSecondsChange={sec => dispatch(setHeadlineSeconds(sec))}
+                  />
+                </>
+              ) : null}
+
+              <Text style={styles.sectionLabel}>Timeline clips</Text>
+              {frame.slots.map((_, slot) => (
+                <SlotClipsCard
+                  key={`${frame.id}_${slot}`}
+                  slotIndex={slot}
+                  slotCount={frame.slots.length}
+                  clips={editor.clipsBySlot[String(slot)] ?? []}
+                  photoTime={editor.picture.photoTime}
+                  active={
+                    editor.selectedSection === 'video' &&
+                    editor.activeSlot === slot
+                  }
+                  onActivate={() => {
+                    dispatch(setActiveSlot(slot));
+                    dispatch(setSelectedSection('video'));
+                  }}
+                  onAdd={() => {
+                    dispatch(setActiveSlot(slot));
+                    dispatch(setSelectedSection('video'));
+                    setAddSlot(slot);
+                  }}
+                  onRemove={clipId => dispatch(removeClip({slot, clipId}))}
+                  onMove={(clipId, direction) =>
+                    dispatch(moveClip({slot, clipId, direction}))
+                  }
+                  onClear={() => dispatch(clearSlot(slot))}
+                />
+              ))}
+
+              {editor.selectedSection !== 'headline' ? (
+                <>
+                  <Text style={styles.sectionLabel}>Graphics</Text>
+                  <HeadlineSection
+                    headlines={editor.headlines}
+                    seconds={editor.headlineSeconds}
+                    onAdd={(position, id) =>
+                      dispatch(addHeadline({position, id}))
+                    }
+                    onChange={(position, id, text) =>
+                      dispatch(updateHeadline({position, id, text}))
+                    }
+                    onRemove={(position, id) =>
+                      dispatch(removeHeadline({position, id}))
+                    }
+                    onSecondsChange={sec => dispatch(setHeadlineSeconds(sec))}
+                  />
+                </>
+              ) : null}
+
+              <Text style={styles.sectionLabel}>Adjust</Text>
+              <CollapsibleCard
+                title="Transition"
+                value={getTransitionLabel(editor.transition)}>
+                <TransitionSection
+                  selected={editor.transition}
+                  onSelect={onSelectTransition}
+                />
+              </CollapsibleCard>
+
+              <CollapsibleCard title="Picture">
+                <PictureSection
+                  picture={editor.picture}
+                  onChange={patch => dispatch(setPicture(patch))}
+                  onResetColor={() => dispatch(resetPictureColor())}
+                />
+              </CollapsibleCard>
+            </>
+          )}
+
+          <Text style={styles.autosave}>Autosaved · New clears this project</Text>
+          <Pressable onPress={onNewVideo}>
+            <Text style={styles.newLink}>Start new</Text>
+          </Pressable>
+
+          {busy ? <Text style={styles.busy}>Adding media…</Text> : null}
+          <View style={{height: 24}} />
+        </ScrollView>
+
+        <View style={styles.actionBar}>
+          {/* Preview button commented out
+          <Pressable
+            style={[styles.actionBtn, styles.previewBtn]}
+            onPress={openExport}>
+            <Text style={styles.previewBtnText}>▶  Preview</Text>
+          </Pressable>
+          */}
+          <Pressable
+            style={[styles.actionBtn, styles.exportBtn]}
+            onPress={openExport}>
+            <Text style={styles.exportBtnText}>
+              {exporting ? 'Exporting…' : 'Export video'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <FramePickerSheet
+          visible={framePickerOpen}
+          studioKind={editor.studioKind}
+          selectedFrame={editor.frameId}
+          selectedTemplate={editor.templateId}
+          onSelectFrame={id => dispatch(setFrame(id))}
+          onSelectTemplate={(id: TemplateId) => {
+            dispatch(setStudioTemplate(id));
+            const existing =
+              projectFromStore?.templateId === id ? projectFromStore : null;
+            const next =
+              existing ??
+              createProjectFromTemplate(id, getTemplateById(id)?.name);
+            dispatch(upsertLocalProject(next));
+            dispatch(setActiveProject(next.id));
+          }}
+          onClose={() => setFramePickerOpen(false)}
+        />
+
+        <AddMediaSheet
+          visible={addSlot !== null}
+          onClose={() => setAddSlot(null)}
+          onGallery={() =>
+            addSlot !== null && runPicker(addSlot, pickClipsFromGallery)
+          }
+          onCamera={() => addSlot !== null && cameraThenAssign(addSlot)}
+        />
+
+        <ExportQualitySheet
+          visible={qualityOpen}
           aspect={editor.aspect}
-          clipsBySlot={editor.clipsBySlot}
-          activeSlot={editor.activeSlot}
-          transition={editor.transition}
-          picture={editor.picture}
-          headlines={editor.headlines}
-          headlineSeconds={editor.headlineSeconds}
-          previewToken={previewToken}
-          maxWidth={previewMaxWidth}
-          maxHeight={previewMaxHeight}
-          onSlotPress={onSlotPress}
-          onClipDuration={onClipDuration}
-          forcePaused={
-            qualityOpen ||
-            framePickerOpen ||
-            exporting ||
-            addSlot !== null ||
-            busy
-          }
-        />
-      </View>
-
-      <ScrollView
-        style={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}>
-        <Text style={styles.sectionLabel}>Timeline clips</Text>
-        {frame.slots.map((_, slot) => (
-          <SlotClipsCard
-            key={`${frame.id}_${slot}`}
-            slotIndex={slot}
-            slotCount={frame.slots.length}
-            clips={editor.clipsBySlot[String(slot)] ?? []}
-            photoTime={editor.picture.photoTime}
-            active={editor.activeSlot === slot}
-            onActivate={() => dispatch(setActiveSlot(slot))}
-            onAdd={() => {
-              dispatch(setActiveSlot(slot));
-              setAddSlot(slot);
-            }}
-            onRemove={clipId => dispatch(removeClip({slot, clipId}))}
-            onMove={(clipId, direction) =>
-              dispatch(moveClip({slot, clipId, direction}))
+          frameAspectRatio={frame.aspectRatio}
+          exporting={exporting}
+          progress={progress}
+          stage={stage}
+          onExport={startExport}
+          onCancelExport={onCancelExport}
+          onClose={() => {
+            if (!exporting) {
+              setQualityOpen(false);
             }
-            onClear={() => dispatch(clearSlot(slot))}
-          />
-        ))}
-
-        <Text style={styles.sectionLabel}>Graphics</Text>
-        <HeadlineSection
-          headlines={editor.headlines}
-          seconds={editor.headlineSeconds}
-          onAdd={(position, id) => dispatch(addHeadline({position, id}))}
-          onChange={(position, id, text) =>
-            dispatch(updateHeadline({position, id, text}))
-          }
-          onRemove={(position, id) => dispatch(removeHeadline({position, id}))}
-          onSecondsChange={sec => dispatch(setHeadlineSeconds(sec))}
+          }}
         />
-
-        <Text style={styles.sectionLabel}>Adjust</Text>
-        <CollapsibleCard
-          title="Transition"
-          value={getTransitionLabel(editor.transition)}>
-          <TransitionSection
-            selected={editor.transition}
-            onSelect={onSelectTransition}
-          />
-        </CollapsibleCard>
-
-        <CollapsibleCard title="Picture">
-          <PictureSection
-            picture={editor.picture}
-            onChange={patch => dispatch(setPicture(patch))}
-            onResetColor={() => dispatch(resetPictureColor())}
-          />
-        </CollapsibleCard>
-
-        <Text style={styles.autosave}>Autosaved · New clears this project</Text>
-
-        {busy ? <Text style={styles.busy}>Adding media…</Text> : null}
-        <View style={{height: 24}} />
-      </ScrollView>
-
-      <View style={styles.actionBar}>
-        {/* Preview button commented out
-        <Pressable
-          style={[styles.actionBtn, styles.previewBtn]}
-          onPress={openExport}>
-          <Text style={styles.previewBtnText}>▶  Preview</Text>
-        </Pressable>
-        */}
-        <Pressable
-          style={[styles.actionBtn, styles.exportBtn]}
-          onPress={openExport}>
-          <Text style={styles.exportBtnText}>
-            {exporting ? 'Exporting…' : 'Export video'}
-          </Text>
-        </Pressable>
-      </View>
-
-      <FramePickerSheet
-        visible={framePickerOpen}
-        selected={editor.frameId}
-        onSelect={id => dispatch(setFrame(id))}
-        onClose={() => setFramePickerOpen(false)}
-      />
-
-      <AddMediaSheet
-        visible={addSlot !== null}
-        onClose={() => setAddSlot(null)}
-        onGallery={() =>
-          addSlot !== null && runPicker(addSlot, pickClipsFromGallery)
-        }
-        onCamera={() =>
-          addSlot !== null && runPicker(addSlot, recordClipWithCamera)
-        }
-      />
-
-      <ExportQualitySheet
-        visible={qualityOpen}
-        aspect={editor.aspect}
-        frameAspectRatio={frame.aspectRatio}
-        exporting={exporting}
-        progress={progress}
-        stage={stage}
-        onExport={startExport}
-        onCancelExport={onCancelExport}
-        onClose={() => {
-          if (!exporting) {
-            setQualityOpen(false);
-          }
-        }}
-      />
       </View>
     </KeyboardAvoidingView>
   );
@@ -665,9 +1096,39 @@ const styles = StyleSheet.create({
   aspectTextActive: {
     color: Colors.accentSoft,
   },
+  newBtn: {
+    height: 46,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#12151C',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  newBtnText: {
+    color: Colors.textPrimary,
+    fontWeight: '700',
+    fontSize: 13,
+  },
   playerWrap: {
     paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.md,
+    paddingBottom: Spacing.sm,
+    alignItems: 'center',
+  },
+  classicTransport: {
+    width: '100%',
+    marginTop: 10,
+  },
+  editHint: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  loadingFrame: {
+    color: Colors.textMuted,
+    paddingVertical: 40,
   },
   scroll: {
     flex: 1,
@@ -690,8 +1151,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: 'center',
     marginTop: Spacing.md,
-    marginBottom: Spacing.sm,
+    marginBottom: 4,
     opacity: 0.8,
+  },
+  newLink: {
+    color: Colors.accentSoft,
+    fontSize: 12,
+    textAlign: 'center',
+    fontWeight: '700',
+    marginBottom: Spacing.sm,
   },
   actionBar: {
     flexDirection: 'row',
@@ -740,5 +1208,50 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 13,
     marginTop: Spacing.sm,
+  },
+  slotCard: {
+    backgroundColor: '#12151C',
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  slotCardActive: {
+    borderColor: 'rgba(255,77,94,0.4)',
+    backgroundColor: '#161A24',
+  },
+  slotTitle: {
+    color: Colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  slotSub: {
+    color: Colors.textMuted,
+    fontSize: 12,
+    marginTop: 4,
+    marginBottom: Spacing.sm,
+  },
+  slotAdd: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,77,94,0.35)',
+    backgroundColor: 'rgba(225,29,46,0.1)',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  slotAddText: {
+    color: Colors.accentSoft,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  panelCard: {
+    height: 380,
+    backgroundColor: '#12151C',
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+    overflow: 'hidden',
+    marginBottom: Spacing.sm,
   },
 });
