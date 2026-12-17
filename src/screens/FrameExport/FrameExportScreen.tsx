@@ -27,6 +27,7 @@ import {
   cancelFrameExport,
   exportFrameVideo,
 } from '../../services/rendering/frameExportService';
+import {setPreviewProcessingPaused} from '../../services/video/previewProxy';
 import type {FrameExportQuality} from '../../types';
 import {formatDuration} from '../../utils/format';
 import {Colors, Radii, Spacing} from '../../constants/theme';
@@ -66,6 +67,9 @@ export function FrameExportScreen() {
     setSavedAs(null);
     setProgress(0);
     setStage('Preparing…');
+    setPreviewProcessingPaused(true);
+    // Drop preview decoders first so FFmpeg is the only process reading clips.
+    await new Promise<void>(resolve => setTimeout(resolve, 80));
     try {
       const result = await exportFrameVideo({
         state: editor,
@@ -92,6 +96,7 @@ export function FrameExportScreen() {
         );
       }
     } finally {
+      setPreviewProcessingPaused(false);
       setExporting(false);
     }
   };
@@ -104,7 +109,8 @@ export function FrameExportScreen() {
 
   return (
     <View style={[styles.root, {paddingBottom: insets.bottom}]}>
-      {/* Hidden helper, drawn first so the opaque content below covers it. */}
+      {/* Capture helper sits at the window top. The opaque content layer
+          covers it, including any status-bar inset. */}
       <HeadlineImageRenderer ref={renderer} />
 
       <View style={styles.content}>
@@ -112,22 +118,35 @@ export function FrameExportScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}>
           <Text style={styles.sectionTitle}>Preview</Text>
-          <FramePlayer
-            key={`${editor.frameId}_${editor.aspect}`}
-            frame={frame}
-            aspect={editor.aspect}
-            clipsBySlot={editor.clipsBySlot}
-            activeSlot={-1}
-            transition={editor.transition}
-            picture={editor.picture}
-            headlines={editor.headlines}
-            headlineSeconds={editor.headlineSeconds}
-            previewToken={0}
-            maxWidth={previewMaxWidth}
-            maxHeight={previewMaxHeight}
-            onSlotPress={() => undefined}
-            autoPlay
-          />
+          {exporting ? (
+            <View
+              style={{
+                height: previewMaxHeight,
+                borderRadius: 10,
+                backgroundColor: '#000',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+              <Text style={styles.meta}>Preview paused while exporting</Text>
+            </View>
+          ) : (
+            <FramePlayer
+              key={`${editor.frameId}_${editor.aspect}`}
+              frame={frame}
+              aspect={editor.aspect}
+              clipsBySlot={editor.clipsBySlot}
+              activeSlot={-1}
+              transition={editor.transition}
+              picture={editor.picture}
+              headlines={editor.headlines}
+              headlineSeconds={editor.headlineSeconds}
+              previewToken={0}
+              maxWidth={previewMaxWidth}
+              maxHeight={previewMaxHeight}
+              onSlotPress={() => undefined}
+              autoPlay
+            />
+          )}
           <Text style={styles.meta}>
             {frame.name} · {editor.aspect} · {formatDuration(duration)}
           </Text>
@@ -212,6 +231,7 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     backgroundColor: Colors.background,
+    zIndex: 1,
   },
   scrollContent: {
     padding: Spacing.lg,

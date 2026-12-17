@@ -8,6 +8,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Video from 'react-native-video';
+import {SAFE_VIDEO_PROPS} from '../common/videoPlayback';
 import type {EditorProject, NewsTemplate, RectLayout} from '../../types';
 import {ScrollingTicker} from '../editor/ScrollingTicker';
 
@@ -119,6 +120,7 @@ export function NewsFramePreview({
             muted={muted}
             repeat
             controls={false}
+            {...SAFE_VIDEO_PROPS}
           />
         ) : showPlaceholderVideo ? (
           <View style={styles.videoPlaceholder}>

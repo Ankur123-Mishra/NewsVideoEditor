@@ -191,6 +191,10 @@ export interface FrameClip {
   /** seconds, only meaningful for videos */
   duration: number;
   fileName: string;
+  /** Downscaled file used only by the live preview (export still uses `uri`). */
+  previewUri?: string;
+  /** Still shown while the preview player is preparing, so the slot never blanks. */
+  previewPoster?: string;
 }
 
 export interface PictureSettings {

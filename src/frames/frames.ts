@@ -7,6 +7,8 @@ export interface FrameDefinition {
   subtitle: string;
   /** Local frame video (green-screen slots are covered by the user's clips). */
   source: ImageRequireSource;
+  /** Still of the frame at rest, used in the picker so each design is visible. */
+  poster: ImageRequireSource;
   /** Native aspect ratio (width / height) of the frame video. */
   aspectRatio: number;
   /** Clip slots as normalized (0-1) rectangles inside the frame video. */
@@ -23,6 +25,7 @@ export const FRAMES: FrameDefinition[] = [
     name: 'Headline Frame',
     subtitle: '1 clip · headline + ticker',
     source: require('../assets/videoFrem/frame1_breaking_headline.mp4'),
+    poster: require('../assets/videoFrem/frame1_poster.jpg'),
     aspectRatio: FRAME_ASPECT,
     slots: [{x: 0.0483, y: 0.1799, width: 0.9045, height: 0.6255}],
     headlineBars: {
@@ -35,6 +38,7 @@ export const FRAMES: FrameDefinition[] = [
     name: 'Single Frame',
     subtitle: '1 clip · plain breaking',
     source: require('../assets/videoFrem/frame2_breaking_single.mp4'),
+    poster: require('../assets/videoFrem/frame2_poster.jpg'),
     aspectRatio: FRAME_ASPECT,
     slots: [{x: 0.0483, y: 0.1799, width: 0.9045, height: 0.6255}],
     headlineBars: {
@@ -47,6 +51,7 @@ export const FRAMES: FrameDefinition[] = [
     name: 'Double Frame',
     subtitle: '2 clips · side by side',
     source: require('../assets/videoFrem/frame3_breaking_double.mp4'),
+    poster: require('../assets/videoFrem/frame3_poster.jpg'),
     aspectRatio: FRAME_ASPECT,
     slots: [
       {x: 0.0483, y: 0.1799, width: 0.4446, height: 0.5209},
@@ -62,6 +67,7 @@ export const FRAMES: FrameDefinition[] = [
     name: 'Triple Frame',
     subtitle: '3 clips · side by side',
     source: require('../assets/videoFrem/frame4_breaking_triple.mp4'),
+    poster: require('../assets/videoFrem/frame4_poster.jpg'),
     aspectRatio: FRAME_ASPECT,
     slots: [
       {x: 0.0483, y: 0.1841, width: 0.2936, height: 0.6046},

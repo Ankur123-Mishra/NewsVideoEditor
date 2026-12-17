@@ -4,6 +4,7 @@ import {
   getFrameVideoDuration,
   getSlotKeyframes,
   getSlotRestRects,
+  type SlotKeyframe,
 } from '../../frames/layouts';
 import {slotDuration} from '../../frames/timeline';
 import type {
@@ -129,6 +130,21 @@ export interface SlotMotion {
  * never moves. Positions are relative to the rest rect from
  * `getSlotPixelRects`, so at rest nothing is re-scaled.
  */
+/** Keep ffmpeg motion expressions small enough for mobile exports. */
+function thinMotionKeys(keys: SlotKeyframe[], minDt = 0.2): SlotKeyframe[] {
+  if (keys.length <= 2) {
+    return keys;
+  }
+  const out: SlotKeyframe[] = [keys[0]];
+  for (let i = 1; i < keys.length - 1; i++) {
+    if (keys[i].t - out[out.length - 1].t >= minDt) {
+      out.push(keys[i]);
+    }
+  }
+  out.push(keys[keys.length - 1]);
+  return out;
+}
+
 export function getSlotMotions(
   frame: FrameDefinition,
   dims: ExportDims,
@@ -139,8 +155,8 @@ export function getSlotMotions(
   const period = getFrameVideoDuration(frame.id);
   return rects.map((base, i) => {
     const r0 = rest[i];
-    const frames = keyframes[i];
-    if (!base || !r0 || !frames || frames.length < 2 || period <= 0) {
+    const frames = thinMotionKeys(keyframes[i] ?? []);
+    if (!base || !r0 || frames.length < 2 || period <= 0) {
       return null;
     }
     let moves = false;

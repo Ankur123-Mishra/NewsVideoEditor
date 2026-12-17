@@ -38,7 +38,7 @@ function extensionForVideo(uri: string, fileName?: string, mime?: string): strin
 async function persistPickedItem(
   item: PickedGalleryItem,
 ): Promise<FrameClip | null> {
-  if (!item.uri) {
+  if (!item?.uri) {
     return null;
   }
   const isVideo = item.type === 'video';
@@ -141,9 +141,13 @@ export async function pickClipsFromGallery(): Promise<FrameClip[]> {
 
   const clips: FrameClip[] = [];
   for (const item of picked) {
-    const clip = await persistPickedItem(item);
-    if (clip) {
-      clips.push(clip);
+    try {
+      const clip = await persistPickedItem(item);
+      if (clip) {
+        clips.push(clip);
+      }
+    } catch {
+      // Skip a single unreadable file instead of aborting the whole pick.
     }
   }
   return clips;

@@ -11,16 +11,24 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {useNavigation} from '@react-navigation/native';
-import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {FramePlayer} from '../../components/frameEditor/FramePlayer';
 import {FramePickerSheet} from '../../components/frameEditor/FramePickerSheet';
 import {AddMediaSheet} from '../../components/frameEditor/AddMediaSheet';
+import {ExportQualitySheet} from '../../components/frameEditor/ExportQualitySheet';
+import {
+  HeadlineImageRenderer,
+  type HeadlineImageRendererHandle,
+} from '../../components/frameEditor/HeadlineImageRenderer';
 import {SlotClipsCard} from '../../components/frameEditor/SlotClipsCard';
 import {HeadlineSection} from '../../components/frameEditor/HeadlineSection';
 import {CollapsibleCard} from '../../components/frameEditor/CollapsibleCard';
 import {TransitionSection} from '../../components/frameEditor/TransitionSection';
 import {PictureSection} from '../../components/frameEditor/PictureSection';
+import {
+  ExportCancelledError,
+  cancelFrameExport,
+  exportFrameVideo,
+} from '../../services/rendering/frameExportService';
 import {getFrame} from '../../frames/frames';
 import {getTransitionLabel} from '../../frames/transitions';
 import {useAppDispatch, useAppSelector} from '../../hooks/redux';
@@ -41,6 +49,7 @@ import {
   setPicture,
   setTransition,
   updateClipDuration,
+  updateClipPreview,
   updateHeadline,
 } from '../../store/slices/frameEditorSlice';
 import {
@@ -52,10 +61,15 @@ import {
   pickClipsFromGallery,
   recordClipWithCamera,
 } from '../../services/gallery/mediaPicker';
+import {
+  preparePreviewAssets,
+  setPreviewProcessingPaused,
+} from '../../services/video/previewProxy';
+import {fileExists} from '../../services/storage/fileStorage';
 import type {
   FrameAspect,
   FrameClip,
-  RootStackParamList,
+  FrameExportQuality,
   TransitionId,
 } from '../../types';
 import {Colors, Radii, Spacing} from '../../constants/theme';
@@ -68,8 +82,6 @@ const ASPECTS: {id: FrameAspect; label: string}[] = [
 export function FrameEditorScreen() {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
-  const navigation =
-    useNavigation<NativeStackNavigationProp<RootStackParamList, 'FrameEditor'>>();
   const {width: winW, height: winH} = useWindowDimensions();
 
   const editor = useAppSelector(s => s.frameEditor);
@@ -80,7 +92,12 @@ export function FrameEditorScreen() {
   const [addSlot, setAddSlot] = useState<number | null>(null);
   const [previewToken, setPreviewToken] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [stage, setStage] = useState('');
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const renderer = useRef<HeadlineImageRendererHandle>(null);
 
   // ---- autosave --------------------------------------------------------
   useEffect(() => {
@@ -123,12 +140,13 @@ export function FrameEditorScreen() {
   const runPicker = useCallback(
     async (slot: number, picker: () => Promise<FrameClip[]>) => {
       // Let the sheet finish dismissing first (iOS can't stack modals).
+      // Keep the paused preview on screen so the green frame slots stay covered.
+      setBusy(true);
       setAddSlot(null);
       await new Promise<void>(resolve =>
-        setTimeout(resolve, Platform.OS === 'ios' ? 400 : 50),
+        setTimeout(resolve, Platform.OS === 'ios' ? 400 : 80),
       );
       try {
-        setBusy(true);
         const clips = await picker();
         if (clips.length > 0) {
           dispatch(addClips({slot, clips}));
@@ -161,6 +179,50 @@ export function FrameEditorScreen() {
     [dispatch],
   );
 
+  // Build a 720p-class preview proxy for heavy / 4K clips so three slots can
+  // play together without the decoder dropping frames or blanking a slot.
+  useEffect(() => {
+    if (!hydrated) {
+      return;
+    }
+    let cancelled = false;
+    const clips = Object.values(editor.clipsBySlot).flat();
+    (async () => {
+      for (const clip of clips) {
+        if (cancelled || clip.type !== 'video' || !clip.uri) {
+          continue;
+        }
+        const hasPreview =
+          !!clip.previewUri && (await fileExists(clip.previewUri));
+        const hasPoster =
+          !!clip.previewPoster && (await fileExists(clip.previewPoster));
+        if (hasPreview && hasPoster) {
+          continue;
+        }
+        try {
+          const assets = await preparePreviewAssets(clip.uri);
+          if (cancelled) {
+            return;
+          }
+          if (assets.previewUri || assets.previewPoster) {
+            dispatch(
+              updateClipPreview({
+                clipId: clip.id,
+                previewUri: assets.previewUri,
+                previewPoster: assets.previewPoster,
+              }),
+            );
+          }
+        } catch {
+          // Preview still plays the original file if the proxy fails.
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [dispatch, editor.clipsBySlot, hydrated]);
+
   const onSelectTransition = (id: TransitionId) => {
     dispatch(setTransition(id));
     setPreviewToken(t => t + 1);
@@ -188,16 +250,61 @@ export function FrameEditorScreen() {
     list => list.length > 0,
   );
 
-  /** Opens the preview + quality + export screen. */
+  /** Opens the export quality modal. */
   const openExport = () => {
     if (!hasClips) {
       Alert.alert(
         'Add a video first',
-        'Add at least one video or photo to a frame slot before previewing or exporting.',
+        'Add at least one video or photo to a frame slot before exporting.',
       );
       return;
     }
-    navigation.navigate('FrameExport');
+    setQualityOpen(true);
+  };
+
+  const startExport = async (quality: FrameExportQuality) => {
+    if (exporting) {
+      return;
+    }
+    setExporting(true);
+    setProgress(0);
+    setStage('Preparing…');
+    setPreviewProcessingPaused(true);
+    // Drop preview decoders first so FFmpeg is the only process reading clips.
+    await new Promise<void>(resolve => setTimeout(resolve, 80));
+    try {
+      const result = await exportFrameVideo({
+        state: editor,
+        quality,
+        renderHeadline: spec => {
+          if (!renderer.current) {
+            return Promise.reject(new Error('Headline renderer is not ready.'));
+          }
+          return renderer.current.render(spec);
+        },
+        onProgress: setProgress,
+        onStage: setStage,
+      });
+      setQualityOpen(false);
+      Alert.alert(
+        'Export complete',
+        `Your ${result.quality} video (${result.width}×${result.height}) was saved to your gallery.`,
+      );
+    } catch (e) {
+      if (!(e instanceof ExportCancelledError)) {
+        Alert.alert(
+          'Export failed',
+          e instanceof Error ? e.message : 'Unknown error',
+        );
+      }
+    } finally {
+      setPreviewProcessingPaused(false);
+      setExporting(false);
+    }
+  };
+
+  const onCancelExport = () => {
+    cancelFrameExport().catch(() => undefined);
   };
 
   // ---- layout ----------------------------------------------------------
@@ -210,10 +317,17 @@ export function FrameEditorScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[
-        styles.root,
-        {paddingTop: insets.top, paddingBottom: insets.bottom},
-      ]}>
+      style={styles.root}>
+      {/* Capture helper sits at the window top. The opaque screen layer below
+          covers it, including the status-bar inset, so export never shows the
+          headline in the system bar on older Android phones. */}
+      <HeadlineImageRenderer ref={renderer} />
+
+      <View
+        style={[
+          styles.screen,
+          {paddingTop: insets.top, paddingBottom: insets.bottom},
+        ]}>
       <View style={styles.topBar}>
         <Pressable onPress={onNewVideo} hitSlop={10} style={styles.topSide}>
           <Text style={styles.topMuted}>New</Text>
@@ -281,6 +395,13 @@ export function FrameEditorScreen() {
           maxHeight={previewMaxHeight}
           onSlotPress={onSlotPress}
           onClipDuration={onClipDuration}
+          forcePaused={
+            qualityOpen ||
+            framePickerOpen ||
+            exporting ||
+            addSlot !== null ||
+            busy
+          }
         />
       </View>
 
@@ -348,15 +469,19 @@ export function FrameEditorScreen() {
       </ScrollView>
 
       <View style={styles.actionBar}>
+        {/* Preview button commented out
         <Pressable
           style={[styles.actionBtn, styles.previewBtn]}
           onPress={openExport}>
           <Text style={styles.previewBtnText}>▶  Preview</Text>
         </Pressable>
+        */}
         <Pressable
           style={[styles.actionBtn, styles.exportBtn]}
           onPress={openExport}>
-          <Text style={styles.exportBtnText}>Export video</Text>
+          <Text style={styles.exportBtnText}>
+            {exporting ? 'Exporting…' : 'Export video'}
+          </Text>
         </Pressable>
       </View>
 
@@ -377,6 +502,23 @@ export function FrameEditorScreen() {
           addSlot !== null && runPicker(addSlot, recordClipWithCamera)
         }
       />
+
+      <ExportQualitySheet
+        visible={qualityOpen}
+        aspect={editor.aspect}
+        frameAspectRatio={frame.aspectRatio}
+        exporting={exporting}
+        progress={progress}
+        stage={stage}
+        onExport={startExport}
+        onCancelExport={onCancelExport}
+        onClose={() => {
+          if (!exporting) {
+            setQualityOpen(false);
+          }
+        }}
+      />
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -385,6 +527,11 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#07090E',
+  },
+  screen: {
+    flex: 1,
+    backgroundColor: '#07090E',
+    zIndex: 1,
   },
   topBar: {
     flexDirection: 'row',
@@ -574,7 +721,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   exportBtn: {
-    flex: 1.25,
+    flex: 1,
     backgroundColor: Colors.accent,
     shadowColor: '#E11D2E',
     shadowOffset: {width: 0, height: 6},

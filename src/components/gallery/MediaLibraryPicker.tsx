@@ -27,7 +27,7 @@ import {
 } from '../../services/gallery/galleryPickerController';
 import {Colors, Radii, Spacing} from '../../constants/theme';
 
-const PAGE_SIZE = 80;
+const PAGE_SIZE = 36;
 
 type Session = {
   options: GalleryPickerOptions;
@@ -318,6 +318,10 @@ export function MediaLibraryPickerHost() {
               }
             }}
             onEndReachedThreshold={0.4}
+            removeClippedSubviews
+            initialNumToRender={18}
+            maxToRenderPerBatch={12}
+            windowSize={5}
             ListFooterComponent={
               loadingMore ? (
                 <ActivityIndicator
@@ -341,6 +345,7 @@ export function MediaLibraryPickerHost() {
                     source={{uri: item.node.image.uri}}
                     style={styles.thumb}
                     resizeMode="cover"
+                    resizeMethod="resize"
                   />
                   {video ? (
                     <View style={styles.videoBadge}>

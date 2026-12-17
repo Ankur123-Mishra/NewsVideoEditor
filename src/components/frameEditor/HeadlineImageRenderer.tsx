@@ -38,8 +38,10 @@ interface Pending {
  * live preview does (white bar, red text) and captures it as a PNG, which
  * FFmpeg then overlays on the frame video.
  *
- * Mount it *below* opaque screen content (it is drawn first) so it is never
- * visible to the user.
+ * The bar is laid out at the top of the window so `captureRef` can snapshot it.
+ * The parent screen must cover that area with an opaque layer that also fills
+ * the status-bar inset; otherwise older Android phones show the last headline
+ * (usually the bottom heading) inside the status bar for the whole export.
  */
 export const HeadlineImageRenderer = forwardRef<HeadlineImageRendererHandle>(
   function HeadlineImageRendererInner(_props, ref) {
@@ -74,10 +76,16 @@ export const HeadlineImageRenderer = forwardRef<HeadlineImageRendererHandle>(
             sizeUnit: 'px',
           });
           if (!cancelled) {
+            // Unmount before the next headline (and before encode) so the last
+            // bar cannot stay painted in the status-bar area.
+            setSpec(null);
             job?.resolve(uri.replace(/^file:\/\//, ''));
           }
         } catch (e) {
-          job?.reject(e);
+          if (!cancelled) {
+            setSpec(null);
+            job?.reject(e);
+          }
         }
       }, PAINT_DELAY_MS);
       return () => {
@@ -104,6 +112,8 @@ export const HeadlineImageRenderer = forwardRef<HeadlineImageRendererHandle>(
         ref={viewRef}
         collapsable={false}
         pointerEvents="none"
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
         style={[styles.bar, {width: LOGICAL_WIDTH, height: logicalHeight}]}>
         <Text
           numberOfLines={1}
@@ -127,6 +137,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     top: 0,
+    zIndex: 0,
+    elevation: 0,
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',

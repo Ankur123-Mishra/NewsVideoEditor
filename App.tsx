@@ -11,6 +11,7 @@ import {RootNavigator} from './src/navigation/RootNavigator';
 import {store} from './src/store';
 import {ensureAppFolders} from './src/services/storage/fileStorage';
 import {MediaLibraryPickerHost} from './src/components/gallery/MediaLibraryPicker';
+import {AppErrorBoundary} from './src/components/common/AppErrorBoundary';
 
 function App() {
   useEffect(() => {
@@ -20,9 +21,15 @@ function App() {
   return (
     <Provider store={store}>
       <SafeAreaProvider>
-        <StatusBar barStyle="light-content" />
-        <RootNavigator />
-        <MediaLibraryPickerHost />
+        <AppErrorBoundary>
+          <StatusBar
+            barStyle="light-content"
+            backgroundColor="#07090E"
+            translucent
+          />
+          <RootNavigator />
+          <MediaLibraryPickerHost />
+        </AppErrorBoundary>
       </SafeAreaProvider>
     </Provider>
   );

@@ -33,13 +33,19 @@ const frameEditorSlice = createSlice({
   initialState: initialFrameEditorState,
   reducers: {
     hydrateFrameEditor(_state, action: PayloadAction<FrameEditorState>) {
+      const payload = action.payload ?? initialFrameEditorState;
+      const clipsBySlot =
+        payload.clipsBySlot && typeof payload.clipsBySlot === 'object'
+          ? payload.clipsBySlot
+          : {};
       return {
         ...initialFrameEditorState,
-        ...action.payload,
-        picture: {...DEFAULT_PICTURE, ...action.payload.picture},
+        ...payload,
+        clipsBySlot,
+        picture: {...DEFAULT_PICTURE, ...(payload.picture ?? {})},
         headlines: {
           ...initialFrameEditorState.headlines,
-          ...(action.payload.headlines ?? {}),
+          ...(payload.headlines ?? {}),
         },
       };
     },
@@ -87,6 +93,30 @@ const frameEditorSlice = createSlice({
     },
     clearSlot(state, action: PayloadAction<number>) {
       state.clipsBySlot[String(action.payload)] = [];
+    },
+    updateClipPreview(
+      state,
+      action: PayloadAction<{
+        clipId: string;
+        previewUri?: string;
+        previewPoster?: string;
+      }>,
+    ) {
+      for (const key of Object.keys(state.clipsBySlot)) {
+        const clip = state.clipsBySlot[key]?.find(
+          c => c.id === action.payload.clipId,
+        );
+        if (!clip) {
+          continue;
+        }
+        if (action.payload.previewUri) {
+          clip.previewUri = action.payload.previewUri;
+        }
+        if (action.payload.previewPoster) {
+          clip.previewPoster = action.payload.previewPoster;
+        }
+        return;
+      }
     },
     updateClipDuration(
       state,
@@ -168,6 +198,7 @@ export const {
   moveClip,
   clearSlot,
   updateClipDuration,
+  updateClipPreview,
   setTransition,
   setPicture,
   resetPictureColor,

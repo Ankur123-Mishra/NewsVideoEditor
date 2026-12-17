@@ -1,5 +1,6 @@
 package com.newseditor
 
+import android.os.Bundle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultReactActivityDelegate
@@ -11,6 +12,13 @@ class MainActivity : ReactActivity() {
    * rendering of the component.
    */
   override fun getMainComponentName(): String = "newsEditor"
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    // react-native-screens cannot restore fragments after a process kill
+    // (OOM / low-memory). Passing null keeps the app from crash-looping
+    // on the next launch.
+    super.onCreate(null)
+  }
 
   /**
    * Returns the instance of the [ReactActivityDelegate].

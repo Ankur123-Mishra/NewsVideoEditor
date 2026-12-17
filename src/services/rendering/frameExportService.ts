@@ -136,23 +136,39 @@ function runFFmpeg(
   onTime: (ms: number) => void,
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    FFmpegKit.executeWithArgumentsAsync(
-      args,
-      async session => {
-        try {
-          const code = await session.getReturnCode();
-          const ok = ReturnCode.isSuccess(code);
-          const cancelled = ReturnCode.isCancel(code);
-          const logs = ok ? '' : await session.getAllLogsAsString();
-          resolve({ok, cancelled, logs: logs ?? ''});
-        } catch (e) {
-          reject(e);
-        }
-      },
-      undefined,
-      stats => onTime(stats.getTime()),
-    ).catch(reject);
+    try {
+      FFmpegKit.executeWithArgumentsAsync(
+        args,
+        async session => {
+          try {
+            const code = await session.getReturnCode();
+            const ok = ReturnCode.isSuccess(code);
+            const cancelled = ReturnCode.isCancel(code);
+            const logs = ok ? '' : await session.getAllLogsAsString();
+            resolve({ok, cancelled, logs: logs ?? ''});
+          } catch (e) {
+            reject(e);
+          }
+        },
+        undefined,
+        stats => {
+          try {
+            onTime(stats.getTime());
+          } catch {
+            // Progress callbacks must never tear down the export.
+          }
+        },
+      ).catch(reject);
+    } catch (e) {
+      reject(e);
+    }
   });
+}
+
+async function releasePlayers(): Promise<void> {
+  // Give the UI a beat to unmount preview players before FFmpeg starts
+  // decoding the same files. Overlapping decoders is a common OOM.
+  await new Promise<void>(resolve => setTimeout(resolve, 450));
 }
 
 export async function cancelFrameExport(): Promise<void> {
@@ -186,6 +202,7 @@ export async function exportFrameVideo(
 
   stage('Preparing…');
   report(0.02);
+  await releasePlayers();
   if (!(await requestSaveToGalleryPermission())) {
     throw new Error('Gallery save permission was denied.');
   }

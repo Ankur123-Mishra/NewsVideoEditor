@@ -10,6 +10,7 @@ import {RouteProp, useNavigation, useRoute} from '@react-navigation/native';
 import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Video from 'react-native-video';
+import {SAFE_VIDEO_PROPS} from '../../components/common/videoPlayback';
 import {AppButton} from '../../components/common/AppButton';
 import {NewsFramePreview} from '../../components/templates/NewsFramePreview';
 import {getTemplateById} from '../../templates';
@@ -166,6 +167,8 @@ export function VideoSelectionScreen() {
           source={{uri: video.uri}}
           style={styles.hidden}
           paused
+          muted
+          {...SAFE_VIDEO_PROPS}
           onLoad={meta => {
             if (meta.duration && (!video.duration || video.duration <= 0)) {
               setVideo({...video, duration: meta.duration});

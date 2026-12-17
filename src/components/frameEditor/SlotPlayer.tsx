@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Animated, Easing, Image, StyleSheet, View} from 'react-native';
 import Video, {type VideoRef} from 'react-native-video';
+import {SAFE_VIDEO_PROPS} from '../common/videoPlayback';
 import type {FrameClip, PictureSettings, TransitionId} from '../../types';
 
 interface SlotPlayerProps {
@@ -19,9 +20,15 @@ interface SlotPlayerProps {
   picture: PictureSettings;
   /** When camera clips report duration 0, fill it from the player once known. */
   onDuration?: (clipId: string, duration: number) => void;
+  /** First decoded frame / photo is on screen. */
+  onReady?: () => void;
 }
 
 const TRANSITION_MS = 450;
+
+function playbackUri(clip: FrameClip): string {
+  return clip.previewUri || clip.uri;
+}
 
 function SlotPlayerImpl({
   clip,
@@ -35,6 +42,7 @@ function SlotPlayerImpl({
   previewToken,
   picture,
   onDuration,
+  onReady,
 }: SlotPlayerProps) {
   const videoRef = useRef<VideoRef>(null);
   const progress = useRef(new Animated.Value(1)).current;
@@ -48,12 +56,57 @@ function SlotPlayerImpl({
   const pendingSeekRef = useRef<number | null>(null);
   const onDurationRef = useRef(onDuration);
   onDurationRef.current = onDuration;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+  const desiredUri = playbackUri(clip);
+  // A finished preview proxy must not reload the decoder while this clip is
+  // on screen. Swapping the source mid-play was blanking the slot.
+  const [uri, setUri] = useState(desiredUri);
+  const readyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!desiredUri || desiredUri === uri || playing) {
+      return;
+    }
+    setUri(desiredUri);
+  }, [desiredUri, playing, uri]);
+
+  const markReady = () => {
+    if (readyRef.current) {
+      onReadyRef.current?.();
+      return;
+    }
+    readyRef.current = true;
+    setReady(true);
+    onReadyRef.current?.();
+  };
 
   useEffect(() => {
     setReady(false);
     readyRef.current = false;
     pendingSeekRef.current = null;
-  }, [clip.id, clip.uri]);
+    if (readyTimer.current) {
+      clearTimeout(readyTimer.current);
+      readyTimer.current = null;
+    }
+  }, [clip.id, uri]);
+
+
+  useEffect(() => {
+    return () => {
+      if (readyTimer.current) {
+        clearTimeout(readyTimer.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (clip.type === 'photo') {
+      markReady();
+    }
+    // Photos are ready as soon as they mount; Image onLoad is a second path.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clip.id, clip.type, uri]);
 
   // Play the chosen transition whenever a new clip appears (or on demand).
   useEffect(() => {
@@ -151,32 +204,33 @@ function SlotPlayerImpl({
     (contrast < 1 ? (1 - contrast) * 0.7 : 0) +
     (color < 1 ? (1 - color) * 0.7 : 0);
 
+  const poster = clip.previewPoster;
+
   return (
-    <View style={[styles.root, {width, height}]}>
+    <View style={[styles.root, {width, height}]} collapsable={false}>
       <Animated.View
         style={[StyleSheet.absoluteFill, styles.clip, contentStyle]}>
-        {clip.type === 'video' ? (
+        {clip.type === 'video' && uri ? (
           <Video
             ref={videoRef}
-            source={{uri: clip.uri}}
+            source={{uri}}
             style={styles.media}
             resizeMode="cover"
-            useTextureView
             paused={!playing || !ready}
             muted={muted}
             repeat
             controls={false}
-            // Keep the frame video and other slots from being paused by an
-            // Android audio-focus change.
-            disableFocus
+            poster={poster}
+            posterResizeMode="cover"
+            {...SAFE_VIDEO_PROPS}
             onError={() => {
-              // Avoid hard native crashes bubbling as unhandled UI freezes.
-              setReady(false);
-              readyRef.current = false;
+              // Keep the last frame / poster instead of tearing the player down.
+              onReadyRef.current?.();
+            }}
+            onReadyForDisplay={() => {
+              markReady();
             }}
             onLoad={meta => {
-              readyRef.current = true;
-              setReady(true);
               const reported = meta?.duration ?? 0;
               if (reported > 0.2 && (!clip.duration || clip.duration <= 0)) {
                 onDurationRef.current?.(clip.id, reported);
@@ -192,6 +246,14 @@ function SlotPlayerImpl({
                   // ignore
                 }
               }
+              // Prefer onReadyForDisplay so the slot swaps only after a real frame.
+              // Some Android builds skip that event, so fall back shortly after load.
+              if (!readyTimer.current) {
+                readyTimer.current = setTimeout(() => {
+                  readyTimer.current = null;
+                  markReady();
+                }, 280);
+              }
             }}
           />
         ) : (
@@ -199,9 +261,18 @@ function SlotPlayerImpl({
             source={{uri: clip.uri}}
             style={styles.media}
             resizeMode="cover"
+            onLoad={() => markReady()}
           />
         )}
       </Animated.View>
+
+      {!ready && poster ? (
+        <Image
+          source={{uri: poster}}
+          style={styles.poster}
+          resizeMode="cover"
+        />
+      ) : null}
 
       {transition === 'flash' ? (
         <Animated.View
@@ -285,6 +356,9 @@ const styles = StyleSheet.create({
   // The clip never draws outside the slot: it is scaled down to fit inside it.
   clip: {overflow: 'hidden'},
   media: {width: '100%', height: '100%'},
+  poster: {
+    ...StyleSheet.absoluteFill,
+  },
   black: {backgroundColor: '#000'},
   white: {backgroundColor: '#FFF'},
   gray: {backgroundColor: '#808080'},

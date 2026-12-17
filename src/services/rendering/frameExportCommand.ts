@@ -51,19 +51,24 @@ export interface FrameExportBuildInput {
 
 const sec = (n: number) => n.toFixed(3);
 
-function eqFilter(p: PictureSettings): string {
-  const brightness = (p.brightness - 1) * 0.4;
+function pictureFilter(p: PictureSettings): string {
+  // This app's ffmpeg build has no `eq` filter. Brightness / contrast /
+  // saturation have to use filters that are actually linked in.
   const parts: string[] = [];
+  const brightness = (p.brightness - 1) * 0.4;
   if (Math.abs(brightness) > 0.001) {
-    parts.push(`brightness=${brightness.toFixed(3)}`);
+    const offset = Math.round(brightness * 255);
+    parts.push(`lutyuv=y='clip(val${offset >= 0 ? '+' : ''}${offset},0,255)'`);
   }
   if (Math.abs(p.contrast - 1) > 0.001) {
-    parts.push(`contrast=${p.contrast.toFixed(3)}`);
+    parts.push(
+      `lutyuv=y='clip((val-128)*${p.contrast.toFixed(3)}+128,0,255)'`,
+    );
   }
   if (Math.abs(p.color - 1) > 0.001) {
-    parts.push(`saturation=${p.color.toFixed(3)}`);
+    parts.push(`hue=s=${p.color.toFixed(3)}`);
   }
-  return parts.length > 0 ? `,eq=${parts.join(':')}` : '';
+  return parts.length > 0 ? `,${parts.join(',')}` : '';
 }
 
 interface Segment {
@@ -138,7 +143,7 @@ export function buildFrameExportArgs(input: FrameExportBuildInput): {
 } {
   const {dims, duration} = input;
   const D = sec(duration);
-  const args: string[] = ['-y'];
+  const args: string[] = ['-y', '-threads', '2'];
   const filters: string[] = [];
   let inputCount = 0;
 
@@ -171,7 +176,7 @@ export function buildFrameExportArgs(input: FrameExportBuildInput): {
   };
 
   // ---- clips ---------------------------------------------------------
-  const eq = eqFilter(input.picture);
+  const eq = pictureFilter(input.picture);
   const audioLabels: string[] = [];
   // Only the first slot carries sound (like the preview).
   const wantAudio =

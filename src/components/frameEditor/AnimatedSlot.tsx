@@ -77,6 +77,7 @@ export function AnimatedSlot({
 
   return (
     <Animated.View
+      collapsable={false}
       style={[
         styles.root,
         {

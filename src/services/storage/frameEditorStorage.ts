@@ -14,7 +14,17 @@ export async function loadFrameEditorState(): Promise<FrameEditorState | null> {
     return null;
   }
   try {
-    return JSON.parse(raw) as FrameEditorState;
+    const parsed = JSON.parse(raw) as FrameEditorState;
+    if (!parsed || typeof parsed !== 'object') {
+      return null;
+    }
+    return {
+      ...parsed,
+      clipsBySlot:
+        parsed.clipsBySlot && typeof parsed.clipsBySlot === 'object'
+          ? parsed.clipsBySlot
+          : {},
+    };
   } catch {
     return null;
   }

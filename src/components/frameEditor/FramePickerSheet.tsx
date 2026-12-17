@@ -1,6 +1,13 @@
 import React from 'react';
-import {Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
-import Video from 'react-native-video';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {FRAMES} from '../../frames/frames';
 import type {FrameId} from '../../types';
 import {Colors, Radii, Spacing} from '../../constants/theme';
@@ -18,14 +25,16 @@ export function FramePickerSheet({
   onSelect,
   onClose,
 }: FramePickerSheetProps) {
+  const insets = useSafeAreaInsets();
+
+  if (!visible) {
+    return null;
+  }
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}>
+    <View style={styles.overlay} pointerEvents="box-none">
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, {paddingBottom: Math.max(insets.bottom, Spacing.lg)}]}>
         <View style={styles.handle} />
         <Text style={styles.title}>Choose frame</Text>
         <ScrollView contentContainerStyle={styles.grid}>
@@ -40,16 +49,11 @@ export function FramePickerSheet({
                 }}
                 style={[styles.card, active && styles.cardActive]}>
                 <View style={styles.thumb}>
-                  {visible ? (
-                    <Video
-                      source={frame.source}
-                      style={StyleSheet.absoluteFill}
-                      resizeMode="cover"
-                      paused
-                      muted
-                      controls={false}
-                    />
-                  ) : null}
+                  <Image
+                    source={frame.poster}
+                    style={styles.thumbImage}
+                    resizeMode="cover"
+                  />
                   {active ? <View style={styles.activeBadge} /> : null}
                 </View>
                 <Text style={[styles.name, active && styles.nameActive]}>
@@ -66,14 +70,20 @@ export function FramePickerSheet({
           <Text style={styles.closeText}>Cancel</Text>
         </Pressable>
       </View>
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  overlay: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'flex-end',
+    zIndex: 40,
+    elevation: 24,
+  },
   backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.45)',
   },
   sheet: {
     backgroundColor: '#12151C',
@@ -81,7 +91,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 16,
     padding: Spacing.lg,
     paddingTop: Spacing.sm,
-    maxHeight: '80%',
+    maxHeight: '82%',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.08)',
   },
@@ -121,7 +131,11 @@ const styles = StyleSheet.create({
     aspectRatio: 16 / 9,
     borderRadius: 6,
     overflow: 'hidden',
-    backgroundColor: '#000',
+    backgroundColor: '#1A1208',
+  },
+  thumbImage: {
+    width: '100%',
+    height: '100%',
   },
   activeBadge: {
     position: 'absolute',

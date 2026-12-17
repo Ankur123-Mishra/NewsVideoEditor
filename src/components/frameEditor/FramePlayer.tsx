@@ -1,7 +1,9 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {AppState, Image, StyleSheet, Text, View} from 'react-native';
+import {useIsFocused} from '@react-navigation/native';
 import Video, {type VideoRef} from 'react-native-video';
-import {SlotPlayer} from './SlotPlayer';
+import {SAFE_VIDEO_PROPS} from '../common/videoPlayback';
+import {SlotStage} from './SlotStage';
 import {HeadlineBarText} from './HeadlineBarText';
 import {TimelineBar} from './TimelineBar';
 import {currentHeadline, locateClip, slotDuration} from '../../frames/timeline';
@@ -30,6 +32,16 @@ const FRAME_PROGRESS_MS = 33;
 const GLIDE_MS = FRAME_PROGRESS_MS;
 const DEFAULT_FRAME_SECONDS = 15;
 
+function slotStillUri(clip: FrameClip | undefined): string | undefined {
+  if (!clip) {
+    return undefined;
+  }
+  if (clip.type === 'photo') {
+    return clip.uri;
+  }
+  return clip.previewPoster;
+}
+
 interface FramePlayerProps {
   frame: FrameDefinition;
   aspect: FrameAspect;
@@ -47,6 +59,10 @@ interface FramePlayerProps {
   onClipDuration?: (clipId: string, duration: number) => void;
   /** start playing as soon as the player is shown */
   autoPlay?: boolean;
+  /** Unmount every video decoder (gallery, export, background). */
+  suspended?: boolean;
+  /** Keep the current frame on screen, but do not play. */
+  forcePaused?: boolean;
 }
 
 export function FramePlayer({
@@ -64,9 +80,24 @@ export function FramePlayer({
   onSlotPress,
   onClipDuration,
   autoPlay = false,
+  suspended = false,
+  forcePaused = false,
 }: FramePlayerProps) {
+  const isFocused = useIsFocused();
+  const [appActive, setAppActive] = useState(
+    AppState.currentState === 'active',
+  );
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', next => {
+      setAppActive(next === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+  const live = isFocused && appActive && !suspended;
+
   const frameVideoRef = useRef<VideoRef>(null);
   const [playing, setPlaying] = useState(autoPlay);
+  const isPlaying = playing && live && !forcePaused;
   const [time, setTime] = useState(0);
   const [seekToken, setSeekToken] = useState(0);
   const [frameSeconds, setFrameSeconds] = useState(DEFAULT_FRAME_SECONDS);
@@ -88,7 +119,13 @@ export function FramePlayer({
   const frameH = frameW / frame.aspectRatio;
   const frameTop = (canvasH - frameH) / 2;
 
-  const layout = getFrameLayoutAt(frame.id, frameTime);
+  // The poster is a still of the frame at rest. Keep slot / bar layout on that
+  // same moment whenever the poster is showing, otherwise clips drift off the
+  // green windows.
+  const layout = getFrameLayoutAt(
+    frame.id,
+    live ? frameTime : FRAME_REST_TIME,
+  );
   const restRects = getSlotRestRects(frame.id);
 
   // ---- timeline --------------------------------------------------------
@@ -111,6 +148,45 @@ export function FramePlayer({
       .join('|');
   }, [clipsBySlot, frame.slots]);
 
+  // Mount slot decoders one-by-one so three 1080p files do not allocate at once.
+  const [readySlots, setReadySlots] = useState(0);
+  const readySlotsRef = useRef(0);
+  readySlotsRef.current = readySlots;
+  useEffect(() => {
+    if (!live) {
+      setReadySlots(0);
+      setPlaying(false);
+      return;
+    }
+    const total = frame.slots.length;
+    // Stagger only the first mount. Restarting this after every clip add
+    // unmounted later slots and made the 3rd clip blink.
+    if (readySlotsRef.current >= total && total > 0) {
+      setReadySlots(total);
+      return;
+    }
+    setReadySlots(total > 0 ? 1 : 0);
+    if (total <= 1) {
+      setReadySlots(total);
+      return;
+    }
+    let n = 1;
+    const id = setInterval(() => {
+      n += 1;
+      setReadySlots(n);
+      if (n >= total) {
+        clearInterval(id);
+      }
+    }, 220);
+    return () => clearInterval(id);
+  }, [live, frame.id, frame.slots.length]);
+
+  useEffect(() => {
+    if (forcePaused) {
+      setPlaying(false);
+    }
+  }, [forcePaused]);
+
   const timeRef = useRef(time);
   timeRef.current = time;
   const durationRef = useRef(duration);
@@ -121,7 +197,7 @@ export function FramePlayer({
   // Drive the playhead at ~30 fps so the progress bar advances smoothly
   // without re-rendering the whole canvas every display frame.
   useEffect(() => {
-    if (!playing) {
+    if (!isPlaying) {
       return;
     }
     let last = Date.now();
@@ -131,16 +207,17 @@ export function FramePlayer({
       last = now;
       const next = timeRef.current + delta;
       if (next >= durationRef.current) {
+        // Loop the playhead without seeking every slot video. Native `repeat`
+        // already wraps single-clip slots; a forced seek was flashing 4K clips.
         timeRef.current = 0;
         setTime(0);
-        setSeekToken(s => s + 1);
       } else {
         timeRef.current = next;
         setTime(next);
       }
     }, TICK_MS);
     return () => clearInterval(id);
-  }, [playing]);
+  }, [isPlaying]);
 
   // Keep the time inside the range when clips are removed / frame changes.
   useEffect(() => {
@@ -172,6 +249,7 @@ export function FramePlayer({
     setPlaying(false);
     timeRef.current = 0;
     setTime(0);
+    setSeekToken(s => s + 1);
   }, [clipSignature]);
 
   const seekFrameVideo = useCallback(
@@ -230,30 +308,50 @@ export function FramePlayer({
                 styles.frameArea,
                 {width: frameW, height: frameH, top: frameTop},
               ]}>
-              <Video
-                ref={frameVideoRef}
-                source={frame.source}
-                style={StyleSheet.absoluteFill}
-                resizeMode="stretch"
-                paused={!playing}
-                muted
-                repeat
-                controls={false}
-                // Several videos play at once; without this Android lets them
-                // steal audio focus from each other and pauses the frame video.
-                disableFocus
-                progressUpdateInterval={FRAME_PROGRESS_MS}
-                onProgress={p => setFrameTime(p.currentTime)}
-                onSeek={e => setFrameTime(e.currentTime)}
-                onLoad={meta => {
-                  if (meta.duration > 0) {
-                    setFrameSeconds(meta.duration);
-                  }
-                  // Start on a calm moment where the bars and slots are in place.
-                  frameVideoRef.current?.seek(FRAME_REST_TIME);
-                  setFrameTime(FRAME_REST_TIME);
-                }}
-              />
+              {live ? (
+                <Video
+                  ref={frameVideoRef}
+                  source={frame.source}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="stretch"
+                  paused={!isPlaying}
+                  muted
+                  repeat
+                  controls={false}
+                  {...SAFE_VIDEO_PROPS}
+                  progressUpdateInterval={FRAME_PROGRESS_MS}
+                  onProgress={p => setFrameTime(p.currentTime)}
+                  onSeek={e => setFrameTime(e.currentTime)}
+                  onError={() => undefined}
+                  onLoad={meta => {
+                    if (meta.duration > 0) {
+                      setFrameSeconds(meta.duration);
+                    }
+                    // Start on a calm moment where the bars and slots are in place.
+                    try {
+                      frameVideoRef.current?.seek(FRAME_REST_TIME);
+                    } catch {
+                      // Native seek can throw while the player is still preparing.
+                    }
+                    setFrameTime(FRAME_REST_TIME);
+                  }}
+                />
+              ) : (
+                <Image
+                  source={frame.poster}
+                  // Local posters report a large intrinsic size. absoluteFill
+                  // alone lets that size win on Android, so the still is drawn
+                  // bigger than the frame and the green slots show around clips.
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    top: 0,
+                    width: frameW,
+                    height: frameH,
+                  }}
+                  resizeMode="stretch"
+                />
+              )}
 
               {frame.slots.map((staticRect, slot) => {
                 // The green area moves/resizes as the frame video plays. The
@@ -284,13 +382,13 @@ export function FramePlayer({
                     target={toPx(rect)}
                     glideMs={GLIDE_MS}
                     onPress={() => onSlotPress(slot)}>
-                    {pos ? (
-                      <SlotPlayer
-                        key={clips[pos.index].id}
-                        clip={clips[pos.index]}
+                    {pos && live && slot < readySlots ? (
+                      <SlotStage
+                        clips={clips}
+                        index={pos.index}
                         width={slotW}
                         height={slotH}
-                        playing={playing}
+                        playing={isPlaying}
                         muted={slot !== 0}
                         localTime={pos.localTime}
                         seekToken={seekToken}
@@ -299,8 +397,26 @@ export function FramePlayer({
                         picture={picture}
                         onDuration={onClipDuration}
                       />
+                    ) : pos ? (
+                      <View
+                        style={[
+                          styles.idleSlot,
+                          {width: slotW, height: slotH},
+                        ]}>
+                        {slotStillUri(clips[pos.index]) ? (
+                          <Image
+                            source={{uri: slotStillUri(clips[pos.index])}}
+                            style={{width: slotW, height: slotH}}
+                            resizeMode="cover"
+                          />
+                        ) : null}
+                      </View>
                     ) : (
-                      <View style={styles.emptySlot}>
+                      <View
+                        style={[
+                          styles.emptySlot,
+                          {width: slotW, height: slotH},
+                        ]}>
                         <View style={styles.emptyPlus}>
                           <Text style={styles.plus}>+</Text>
                         </View>
@@ -352,7 +468,7 @@ export function FramePlayer({
                       height={bar.height * frameH}
                       color="#C40018"
                       fontWeight={position === 'top' ? '700' : '900'}
-                      animate={playing}
+                      animate={isPlaying}
                     />
                   </View>
                 );
@@ -364,7 +480,7 @@ export function FramePlayer({
 
       <View style={styles.transport}>
         <TimelineBar
-          playing={playing}
+          playing={isPlaying}
           time={Math.min(time, duration)}
           duration={duration}
           onTogglePlay={() => setPlaying(p => !p)}
@@ -410,6 +526,13 @@ const styles = StyleSheet.create({
   },
   headlineBar: {
     position: 'absolute',
+  },
+  idleFrame: {
+    backgroundColor: '#12080A',
+  },
+  idleSlot: {
+    flex: 1,
+    backgroundColor: '#000',
   },
   emptySlot: {
     flex: 1,
