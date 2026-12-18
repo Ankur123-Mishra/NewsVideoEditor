@@ -1,4 +1,4 @@
-import React, {useMemo} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   Image,
   StyleSheet,
@@ -15,6 +15,11 @@ import type {
   RectLayout,
   StudioSection,
 } from '../../types';
+import {locateClip} from '../../frames/timeline';
+import {
+  TEMPLATE_PHOTO_TIME,
+  slotClipsOf,
+} from '../../templates/slotClips';
 import {ScrollingTicker} from '../editor/ScrollingTicker';
 import {SelectableRegion} from '../editor/SelectableRegion';
 import {
@@ -30,6 +35,13 @@ interface NewsFramePreviewProps {
   width: number;
   playing?: boolean;
   muted?: boolean;
+  clipVolume?: number;
+  bytesVolume?: number;
+  headlineSeconds?: number;
+  headlineMotion?: import('../../types').HeadlineMotion;
+  news?: import('../../types').StudioNewsExtras;
+  previewTime?: number;
+  photoTime?: number;
   style?: StyleProp<ViewStyle>;
   showPlaceholderVideo?: boolean;
   interactive?: boolean;
@@ -53,6 +65,13 @@ export function NewsFramePreview({
   width,
   playing = false,
   muted = true,
+  clipVolume = 1,
+  bytesVolume = 1,
+  headlineSeconds = 4,
+  headlineMotion,
+  news,
+  previewTime = 0,
+  photoTime = TEMPLATE_PHOTO_TIME,
   style,
   showPlaceholderVideo = true,
   interactive = false,
@@ -95,6 +114,25 @@ export function NewsFramePreview({
     () => absRect(L.tickerArea, width, height),
     [L.tickerArea, width, height],
   );
+  const headlineLines = useMemo(() => {
+    const lines = (project.headlines.main.text ?? '')
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean);
+    return lines.length > 0 ? lines : [project.headlines.main.text];
+  }, [project.headlines.main.text]);
+  const [headlineIndex, setHeadlineIndex] = useState(0);
+
+  useEffect(() => {
+    if (!playing || headlineLines.length <= 1) {
+      return;
+    }
+    const holdMs = Math.max(2000, headlineSeconds * 1000);
+    const id = setInterval(() => {
+      setHeadlineIndex(i => (i + 1) % headlineLines.length);
+    }, holdMs);
+    return () => clearInterval(id);
+  }, [headlineSeconds, headlineLines.length, playing]);
 
   if (template.renderMode === 'layered') {
     return (
@@ -104,6 +142,13 @@ export function NewsFramePreview({
         width={width}
         playing={playing}
         muted={muted}
+        clipVolume={clipVolume}
+        bytesVolume={bytesVolume}
+        headlineSeconds={headlineSeconds}
+        headlineMotion={headlineMotion}
+        news={news}
+        previewTime={previewTime}
+        photoTime={photoTime}
         style={style}
         interactive={interactive}
         activeSlot={activeSlot}
@@ -115,6 +160,9 @@ export function NewsFramePreview({
 
   const resizeMode =
     project.videoPlacement.fitMode === 'fit' ? 'contain' : 'cover';
+  const slotClips = slotClipsOf(project, 0);
+  const clipPos = locateClip(slotClips, photoTime, previewTime);
+  const currentClip = clipPos ? slotClips[clipPos.index] : null;
 
   return (
     <View
@@ -155,9 +203,24 @@ export function NewsFramePreview({
             : undefined
         }
         style={[videoRect, styles.videoClip]}>
-        {project.video?.uri ? (
+        {currentClip?.type === 'photo' ? (
+          <Image
+            source={{uri: currentClip.uri}}
+            style={[
+              styles.video,
+              {
+                transform: [
+                  {scale: project.videoPlacement.scale},
+                  {translateX: project.videoPlacement.offsetX},
+                  {translateY: project.videoPlacement.offsetY},
+                ],
+              },
+            ]}
+            resizeMode={resizeMode}
+          />
+        ) : currentClip?.uri || project.video?.uri ? (
           <Video
-            source={{uri: project.video.uri}}
+            source={{uri: currentClip?.uri || project.video!.uri}}
             style={[
               styles.video,
               {
@@ -170,8 +233,9 @@ export function NewsFramePreview({
             ]}
             resizeMode={resizeMode}
             paused={!playing}
-            muted={muted}
-            repeat
+            muted={muted || clipVolume <= 0}
+            volume={clipVolume}
+            repeat={slotClips.length <= 1}
             controls={false}
             {...SAFE_VIDEO_PROPS}
           />
@@ -349,7 +413,7 @@ export function NewsFramePreview({
               fontWeight: '800',
               textAlign: project.headlines.main.align,
             }}>
-            {project.headlines.main.text}
+            {headlineLines[headlineIndex % headlineLines.length]}
           </Text>
         </SelectableRegion>
       ) : null}

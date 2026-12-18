@@ -1,9 +1,4 @@
-export type TemplateId =
-  | 'breaking_news'
-  | 'standard_news'
-  | 'special_report'
-  | 'live_news'
-  | 'bharat_news_split_screen_001';
+export type TemplateId = 'bharat_news_split_screen_001';
 
 export type TextAlign = 'left' | 'center' | 'right';
 
@@ -144,6 +139,8 @@ export interface EditorProject {
   video: VideoAsset | null;
   /** Per-slot media for multi-video layered templates (index 0 mirrors `video`) */
   slotVideos?: (VideoAsset | null)[];
+  /** Sequential clips per template slot, same as video-frame slots */
+  slotClips?: Record<string, FrameClip[]>;
   videoPlacement: VideoPlacement;
   logo: LogoConfig;
   headlines: HeadlineConfig;
@@ -173,6 +170,7 @@ export type RootStackParamList = {
   Projects: undefined;
   Export: {projectId: string};
   Settings: undefined;
+  NewsTextEditor: {focus?: 'headline' | 'ticker' | 'scroller'} | undefined;
 };
 
 /* ------------------------------------------------------------------ */
@@ -203,6 +201,8 @@ export interface FrameClip {
   previewUri?: string;
   /** Still shown while the preview player is preparing, so the slot never blanks. */
   previewPoster?: string;
+  /** When true this clip stays silent in preview and export. */
+  muted?: boolean;
 }
 
 export interface PictureSettings {
@@ -242,6 +242,93 @@ export type StudioSection =
   | 'graphics'
   | 'background';
 
+export type StudioTab = 'video' | 'audio' | 'news';
+
+export type HeadlineMotion =
+  | 'slide'
+  | 'fade'
+  | 'zoom'
+  | 'rise'
+  | 'wipe'
+  | 'typewriter'
+  | 'cut';
+
+export type ReporterDesign =
+  | 'tv_band'
+  | 'round'
+  | 'glass'
+  | 'card'
+  | 'press_badge'
+  | 'one_line_dark'
+  | 'one_line_two_colours'
+  | 'one_line_white_pill'
+  | 'one_line_glass'
+  | 'one_line_no_box'
+  | 'name_band_no_photo'
+  | 'mic_pill_no_photo'
+  | 'glass_no_photo'
+  | 'ribbon_no_photo';
+
+export type ReporterWhere =
+  | 'middle_left'
+  | 'middle_right'
+  | 'top_left'
+  | 'top_right';
+
+export type ReporterWhen = 'first_8' | 'every_30' | 'always';
+
+export type AttachedAudioSource = 'record' | 'file';
+
+export interface StudioAudioSettings {
+  musicUri: string | null;
+  musicName: string;
+  /** 0 - 1 */
+  musicVolume: number;
+  /** Voice recording or imported audio file attached to the video */
+  attachedUri: string | null;
+  attachedName: string;
+  attachedSource: AttachedAudioSource | null;
+  /** 0 - 1 */
+  attachedVolume: number;
+  gfxEnabled: boolean;
+  /** 0 - 1 */
+  gfxVolume: number;
+  /** 0 - 1 */
+  clipsVolume: number;
+  /** 0 - 1, extra slots */
+  bytesVolume: number;
+  /** 0 - 1, master for clip / voice audio */
+  anchorsVolume: number;
+}
+
+export interface StudioNewsExtras {
+  headlineMotion: HeadlineMotion;
+  /** One news on each line. Empty means the side box uses Headline. */
+  sideHeadlines: string;
+  locationEnabled: boolean;
+  locationText: string;
+  reporterEnabled: boolean;
+  reporterName: string;
+  reporterPlace: string;
+  reporterPhotoUri: string | null;
+  reporterDesign: ReporterDesign;
+  /** 60 - 160, percent */
+  reporterSize: number;
+  reporterWhere: ReporterWhere;
+  reporterWhen: ReporterWhen;
+  /** Drag offset as a fraction of the canvas, added to the preset position. */
+  reporterOffsetX: number;
+  reporterOffsetY: number;
+  scrollerEnabled: boolean;
+  /** pixels-ish speed, 20 - 140 */
+  scrollerSpeed: number;
+  /** Bottom running news, one item on each line. */
+  scrollerText: string;
+  labelLeft: string;
+  labelRight: string;
+  showTopLabel: boolean;
+}
+
 export interface FrameEditorState {
   frameId: FrameId;
   aspect: FrameAspect;
@@ -257,4 +344,6 @@ export interface FrameEditorState {
   studioKind: StudioKind;
   templateId: TemplateId | null;
   selectedSection: StudioSection;
+  audio: StudioAudioSettings;
+  news: StudioNewsExtras;
 }

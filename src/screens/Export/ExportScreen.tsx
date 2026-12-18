@@ -23,6 +23,7 @@ import {
 import {saveProject, upsertLocalProject} from '../../store/slices/projectsSlice';
 import {exportNewsVideo} from '../../services/rendering/exportService';
 import type {ExportResolution, RootStackParamList} from '../../types';
+import {templateHasMedia} from '../../templates/slotClips';
 import {Colors, Radii, Spacing, Typography} from '../../constants/theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Export'>;
@@ -35,6 +36,7 @@ export function ExportScreen() {
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const dispatch = useAppDispatch();
+  const news = useAppSelector(s => s.frameEditor.news);
   const project = useAppSelector(s =>
     s.projects.items.find(p => p.id === route.params.projectId),
   );
@@ -122,6 +124,7 @@ export function ExportScreen() {
             width={previewWidth}
             playing
             muted
+            news={news}
           />
         </ViewShot>
       </View>
@@ -165,7 +168,7 @@ export function ExportScreen() {
         loading={isExporting}
         disabled={
           isExporting ||
-          !(project.video || project.slotVideos?.some(Boolean))
+          !templateHasMedia(project)
         }
       />
     </View>

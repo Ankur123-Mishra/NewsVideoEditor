@@ -10,7 +10,8 @@ import {
 import type {EditorProject, EditorTool, TextAlign, VideoFitMode} from '../../types';
 import {AppButton} from '../common/AppButton';
 import {ColorSwatchRow} from './ColorSwatchRow';
-import {pickLogoFromGallery, pickVideoFromGallery} from '../../services/gallery/mediaPicker';
+import {pickClipsFromGallery, pickLogoFromGallery} from '../../services/gallery/mediaPicker';
+import {patchSlotClips, slotClipsOf} from '../../templates/slotClips';
 import {createId} from '../../utils/id';
 import {Colors, Radii, Spacing, Typography} from '../../constants/theme';
 
@@ -41,33 +42,28 @@ export function EditorPanels({
     return (
       <ScrollView style={styles.panel} contentContainerStyle={styles.pad}>
         {Array.from({length: slotCount}, (_, slot) => {
-          const current =
-            project.slotVideos?.[slot] ?? (slot === 0 ? project.video : null);
+          const clips = slotClipsOf(project, slot);
           return (
             <View key={`edit_slot_${slot}`} style={{marginBottom: Spacing.md}}>
               <FieldLabel>
                 {slotCount > 1 ? `Video slot ${slot + 1}` : 'Source video'}
               </FieldLabel>
               <Text style={styles.hint} numberOfLines={1}>
-                {current?.fileName ?? 'No video'}
+                {clips.length === 0
+                  ? 'No media yet'
+                  : `${clips.length} clip${clips.length === 1 ? '' : 's'}`}
               </Text>
               <View style={styles.row}>
                 <AppButton
-                  title="Import / Replace"
+                  title={clips.length === 0 ? 'Add media' : 'Add more'}
                   onPress={async () => {
-                    const video = await pickVideoFromGallery();
-                    if (!video) {
+                    const picked = await pickClipsFromGallery();
+                    if (picked.length === 0) {
                       return;
                     }
-                    const nextSlots = [...(project.slotVideos ?? [])];
-                    while (nextSlots.length < slotCount) {
-                      nextSlots.push(null);
-                    }
-                    nextSlots[slot] = video;
-                    onChange({
-                      slotVideos: nextSlots,
-                      video: slot === 0 ? video : project.video ?? nextSlots[0],
-                    });
+                    onChange(
+                      patchSlotClips(project, slot, [...clips, ...picked], slotCount),
+                    );
                   }}
                   style={styles.flex}
                 />

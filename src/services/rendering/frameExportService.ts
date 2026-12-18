@@ -20,6 +20,8 @@ import {
   buildFrameExportArgs,
   type PlannedClip,
   type PlannedHeadlineImage,
+  type PlannedOverlay,
+  type PlannedPhotoOverlay,
   type PlannedSlot,
   type VideoEncoder,
 } from './frameExportCommand';
@@ -31,6 +33,14 @@ import {
   getSlotPixelRects,
   planHeadlines,
 } from './frameExportPlan';
+import {mixStudioAudioIntoVideo} from './studioAudioMix';
+import {ensureStudioSounds, toAudioFilePath} from '../audio/studioAudio';
+import {DEFAULT_AUDIO, DEFAULT_NEWS} from '../../store/slices/frameEditorSlice';
+import {
+  reporterAnchor,
+  reporterShowRanges,
+  splitNewsLines,
+} from '../../components/frameEditor/newsTiming';
 
 export class ExportCancelledError extends Error {
   constructor() {
@@ -228,8 +238,9 @@ export async function exportFrameVideo(
           throw new Error(`"${clip.fileName}" is missing from app storage.`);
         }
         let hasAudio = false;
-        // Only the first slot carries sound (like the preview).
-        if (i === 0 && clip.type === 'video') {
+        const audio = {...DEFAULT_AUDIO, ...(state.audio ?? {})};
+        const slotVol = i === 0 ? audio.clipsVolume : audio.bytesVolume;
+        if (clip.type === 'video' && !clip.muted && slotVol > 0) {
           if (!audioCache.has(path)) {
             audioCache.set(path, await hasAudioTrack(path));
           }
@@ -248,10 +259,12 @@ export async function exportFrameVideo(
         });
       }
     }
+    const audio = {...DEFAULT_AUDIO, ...(state.audio ?? {})};
     slots.push({
       rect: rect ?? {x: 0, y: 0, w: 2, h: 2},
       clips: planned,
       motion: motions[i],
+      volume: i === 0 ? audio.clipsVolume : audio.bytesVolume,
     });
   }
   report(0.08);
@@ -266,7 +279,11 @@ export async function exportFrameVideo(
     duration,
     dims,
   );
+  const news = {...DEFAULT_NEWS, ...(state.news ?? {})};
   for (const plan of plans) {
+    if (plan.position === 'bottom' && news.scrollerEnabled) {
+      continue;
+    }
     for (const item of plan.items) {
       const path = await options.renderHeadline({
         text: item.text,
@@ -282,6 +299,125 @@ export async function exportFrameVideo(
         ranges: item.ranges,
       });
     }
+  }
+
+  const overlays: PlannedOverlay[] = [];
+  const photoOverlays: PlannedPhotoOverlay[] = [];
+  const badgeH = Math.max(28, even(dims.frameHeight * 0.055));
+  const badgeW = Math.max(80, even(dims.width * 0.34));
+  const pushBadge = async (
+    text: string,
+    x: number,
+    y: number,
+    backgroundColor: string,
+    color = '#FFFFFF',
+  ) => {
+    const path = await options.renderHeadline({
+      text,
+      width: badgeW,
+      height: badgeH,
+      fontWeight: '800',
+      color,
+      backgroundColor,
+      fontScale: 0.46,
+    });
+    overlays.push({path, x, y});
+  };
+
+  if (news.showTopLabel !== false && news.labelLeft.trim()) {
+    await pushBadge(news.labelLeft.trim(), 8, dims.frameY + 8, '#E11D2E');
+  }
+  if (news.labelRight.trim()) {
+    await pushBadge(
+      news.labelRight.trim(),
+      dims.width - badgeW - 8,
+      dims.frameY + 8,
+      '#E11D2E',
+    );
+  }
+  if (news.locationEnabled && news.locationText.trim()) {
+    await pushBadge(
+      news.locationText.trim(),
+      12,
+      dims.frameY + Math.round(dims.frameHeight * 0.72),
+      '#1B6BFF',
+    );
+  }
+
+  const bottomPlan = plans.find(plan => plan.position === 'bottom');
+  const tickerText =
+    splitNewsLines(news.scrollerText ?? '').join('   •   ') ||
+    state.headlines.bottom
+      .map(item => item.text.trim())
+      .filter(Boolean)
+      .join('   •   ');
+  if (news.scrollerEnabled && bottomPlan && tickerText) {
+    const scrollW = Math.max(
+      bottomPlan.rect.w,
+      even(tickerText.length * bottomPlan.rect.h * 0.42),
+    );
+    const path = await options.renderHeadline({
+      text: tickerText,
+      width: scrollW,
+      height: even(bottomPlan.rect.h),
+      fontWeight: '900',
+      color: '#C40018',
+    });
+    const speed = Math.max(20, news.scrollerSpeed);
+    overlays.push({
+      path,
+      x: `${bottomPlan.rect.x + bottomPlan.rect.w}-mod(t*${speed},${bottomPlan.rect.w + scrollW})`,
+      y: bottomPlan.rect.y,
+    });
+  }
+
+  if (news.reporterEnabled) {
+    const scale = (news.reporterSize ?? 100) / 100;
+    const photoSize = Math.max(28, even(dims.frameHeight * 0.07 * scale));
+    const cardW = Math.max(badgeW, even(dims.width * 0.28 * scale));
+    const cardH = Math.max(badgeH, photoSize + 8);
+    const pos = reporterAnchor(
+      news,
+      dims.width,
+      dims.frameHeight,
+      cardW,
+      cardH,
+    );
+    const cardX = Math.round(pos.left);
+    const cardY = dims.frameY + Math.round(pos.top);
+    const ranges = reporterShowRanges(news.reporterWhen, duration);
+    const name =
+      [news.reporterName.trim() || 'Reporter', news.reporterPlace?.trim()]
+        .filter(Boolean)
+        .join(' · ');
+    if (news.reporterPhotoUri) {
+      const photoPath = toFilePath(news.reporterPhotoUri);
+      if (await RNFS.exists(photoPath)) {
+        photoOverlays.push({
+          path: photoPath,
+          x: cardX,
+          y: cardY,
+          w: photoSize,
+          h: photoSize,
+          ranges,
+        });
+      }
+    }
+    const path = await options.renderHeadline({
+      text: name,
+      width: cardW,
+      height: badgeH,
+      fontWeight: '800',
+      color: '#FFFFFF',
+      backgroundColor: '#11151C',
+      fontScale: 0.46,
+    });
+    overlays.push({
+      path,
+      x: cardX + (news.reporterPhotoUri ? photoSize + 8 : 0),
+      y: cardY + Math.round((cardH - badgeH) / 2),
+      ranges,
+    });
   }
   report(0.12);
 
@@ -304,6 +440,8 @@ export async function exportFrameVideo(
       transition: state.transition,
       picture: state.picture,
       headlineImages,
+      overlays,
+      photoOverlays,
       outputPath,
       encoder,
     });
@@ -325,14 +463,30 @@ export async function exportFrameVideo(
     );
   }
 
+  stage('Mixing audio…');
+  report(0.92);
+  const audio = {...DEFAULT_AUDIO, ...(state.audio ?? {})};
+  const sounds = await ensureStudioSounds().catch(() => null);
+  const mixedPath = `${getFolderPath('exports')}/${exportId}_${quality}_mix.mp4`;
+  const voiceVolume = audio.anchorsVolume;
+  const finalPath = await mixStudioAudioIntoVideo({
+    videoPath: outputPath,
+    outputPath: mixedPath,
+    duration,
+    audio,
+    whooshPath: sounds?.whoosh ? toAudioFilePath(sounds.whoosh) : undefined,
+    boomPath: sounds?.boom ? toAudioFilePath(sounds.boom) : undefined,
+    voiceVolume,
+  });
+
   // ---- save -----------------------------------------------------------
   stage('Saving to gallery…');
   report(0.96);
-  await CameraRoll.saveAsset(`file://${outputPath}`, {type: 'video'});
+  await CameraRoll.saveAsset(`file://${finalPath}`, {type: 'video'});
   report(1);
 
   return {
-    filePath: `file://${outputPath}`,
+    filePath: `file://${finalPath}`,
     width: dims.width,
     height: dims.height,
     duration,

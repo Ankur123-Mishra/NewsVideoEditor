@@ -10,6 +10,7 @@ interface SlotPlayerProps {
   height: number;
   playing: boolean;
   muted: boolean;
+  volume?: number;
   /** seconds into the clip at the moment this component renders */
   localTime: number;
   /** bump to re-seek the video to `localTime` (timeline scrubbing) */
@@ -36,6 +37,7 @@ function SlotPlayerImpl({
   height,
   playing,
   muted,
+  volume = 1,
   localTime,
   seekToken,
   transition,
@@ -217,7 +219,8 @@ function SlotPlayerImpl({
             style={styles.media}
             resizeMode="cover"
             paused={!playing || !ready}
-            muted={muted}
+            muted={muted || volume <= 0 || !!clip.muted}
+            volume={Math.max(0, Math.min(1, volume))}
             repeat
             controls={false}
             poster={poster}
@@ -341,6 +344,7 @@ export const SlotPlayer = React.memo(
     prev.height === next.height &&
     prev.playing === next.playing &&
     prev.muted === next.muted &&
+    prev.volume === next.volume &&
     prev.seekToken === next.seekToken &&
     prev.transition === next.transition &&
     prev.previewToken === next.previewToken &&

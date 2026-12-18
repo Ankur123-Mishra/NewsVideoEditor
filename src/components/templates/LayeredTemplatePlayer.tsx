@@ -1,7 +1,17 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Pressable, StyleSheet, View} from 'react-native';
-import type {EditorProject, NewsTemplate, StudioSection} from '../../types';
+import type {
+  EditorProject,
+  HeadlineMotion,
+  NewsTemplate,
+  StudioNewsExtras,
+  StudioSection,
+} from '../../types';
 import {TimelineBar} from '../frameEditor/TimelineBar';
+import {
+  TEMPLATE_PHOTO_TIME,
+  templateTimelineDuration,
+} from '../../templates/slotClips';
 import {
   LayeredTemplatePreview,
   type LayeredSectionPress,
@@ -15,6 +25,13 @@ interface LayeredTemplatePlayerProps {
   playing: boolean;
   onPlayingChange: (playing: boolean) => void;
   muted?: boolean;
+  clipVolume?: number;
+  bytesVolume?: number;
+  headlineSeconds?: number;
+  headlineMotion?: HeadlineMotion;
+  news?: StudioNewsExtras;
+  onNewsChange?: (patch: Partial<StudioNewsExtras>) => void;
+  photoTime?: number;
   autoPlay?: boolean;
   interactive?: boolean;
   activeSlot?: number;
@@ -22,17 +39,16 @@ interface LayeredTemplatePlayerProps {
   onSectionPress?: (press: LayeredSectionPress) => void;
 }
 
-function maxSlotDuration(project: EditorProject): number {
-  const slots = project.slotVideos?.length
-    ? project.slotVideos
-    : [project.video];
-  let max = 0;
-  for (const v of slots) {
-    if (v?.duration && v.duration > max) {
-      max = v.duration;
-    }
-  }
-  return max > 0 ? max : 15;
+function maxSlotDuration(
+  project: EditorProject,
+  photoTime: number,
+): number {
+  const slotCount = Math.max(
+    1,
+    project.slotVideos?.length ?? 0,
+    Object.keys(project.slotClips ?? {}).length,
+  );
+  return templateTimelineDuration(project, slotCount, photoTime);
 }
 
 export function LayeredTemplatePlayer({
@@ -42,6 +58,13 @@ export function LayeredTemplatePlayer({
   playing,
   onPlayingChange,
   muted = false,
+  clipVolume = 1,
+  bytesVolume = 1,
+  headlineSeconds = 4,
+  headlineMotion = 'slide',
+  news,
+  onNewsChange,
+  photoTime = TEMPLATE_PHOTO_TIME,
   autoPlay = true,
   interactive = false,
   activeSlot = 0,
@@ -51,9 +74,9 @@ export function LayeredTemplatePlayer({
   const [time, setTime] = useState(0);
   const [bgDuration, setBgDuration] = useState(12);
   const duration = useMemo(() => {
-    const clipDur = maxSlotDuration(project);
+    const clipDur = maxSlotDuration(project, photoTime);
     return Math.max(clipDur, bgDuration || 12);
-  }, [project.slotVideos, project.video, bgDuration]);
+  }, [project, photoTime, bgDuration]);
 
   const timeRef = useRef(time);
   timeRef.current = time;
@@ -124,8 +147,16 @@ export function LayeredTemplatePlayer({
             width={width}
             playing={playing}
             muted={muted}
+            clipVolume={clipVolume}
+            bytesVolume={bytesVolume}
+            headlineSeconds={headlineSeconds}
+            headlineMotion={headlineMotion}
+            news={news}
+            onNewsChange={onNewsChange}
             seekToken={seekToken}
             seekTime={seekTime}
+            previewTime={time}
+            photoTime={photoTime}
             onBackgroundDuration={setBgDuration}
             interactive
             activeSlot={activeSlot}
@@ -141,8 +172,16 @@ export function LayeredTemplatePlayer({
             width={width}
             playing={playing}
             muted={muted}
+            clipVolume={clipVolume}
+            bytesVolume={bytesVolume}
+            headlineSeconds={headlineSeconds}
+            headlineMotion={headlineMotion}
+            news={news}
+            onNewsChange={onNewsChange}
             seekToken={seekToken}
             seekTime={seekTime}
+            previewTime={time}
+            photoTime={photoTime}
             onBackgroundDuration={setBgDuration}
           />
         </Pressable>

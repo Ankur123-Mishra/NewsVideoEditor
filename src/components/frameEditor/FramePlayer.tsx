@@ -1,10 +1,21 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {AppState, Image, Pressable, StyleSheet, Text, View} from 'react-native';
+import {
+  Animated,
+  AppState,
+  Easing,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import {useIsFocused} from '@react-navigation/native';
 import Video, {type VideoRef} from 'react-native-video';
 import {SAFE_VIDEO_PROPS} from '../common/videoPlayback';
 import {SlotStage} from './SlotStage';
 import {HeadlineBarText} from './HeadlineBarText';
+import {ReporterCard} from './ReporterCard';
+import {reporterVisibleAt, splitNewsLines} from './newsTiming';
 import {TimelineBar} from './TimelineBar';
 import {currentHeadline, locateClip, slotDuration} from '../../frames/timeline';
 import type {FrameDefinition} from '../../frames/frames';
@@ -18,8 +29,10 @@ import type {
   FrameAspect,
   FrameClip,
   FrameHeadlines,
+  HeadlineMotion,
   HeadlinePosition,
   PictureSettings,
+  StudioNewsExtras,
   StudioSection,
   TransitionId,
 } from '../../types';
@@ -33,6 +46,100 @@ const SCRUB_SEEK_MS = 80;
 const FRAME_PROGRESS_MS = 33;
 const GLIDE_MS = FRAME_PROGRESS_MS;
 const DEFAULT_FRAME_SECONDS = 15;
+
+function BottomScroller({
+  text,
+  width,
+  height,
+  playing,
+  speed,
+}: {
+  text: string;
+  width: number;
+  height: number;
+  playing: boolean;
+  speed: number;
+}) {
+  const x = useRef(new Animated.Value(width)).current;
+  useEffect(() => {
+    x.setValue(width);
+    if (!playing || !text) {
+      return;
+    }
+    const distance = width + Math.max(width, text.length * 10);
+    const duration = Math.max(2500, (distance / Math.max(20, speed)) * 1000);
+    const loop = Animated.loop(
+      Animated.timing(x, {
+        toValue: -distance,
+        duration,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [playing, speed, text, width, x]);
+
+  return (
+    <View style={[styles.scrollerClip, {width, height}]}>
+      <Animated.Text
+        numberOfLines={1}
+        style={[
+          styles.scrollerText,
+          {fontSize: height * 0.42, transform: [{translateX: x}]},
+        ]}>
+        {text}
+      </Animated.Text>
+    </View>
+  );
+}
+
+function MovingLocationBadge({
+  text,
+  playing,
+  width,
+}: {
+  text: string;
+  playing: boolean;
+  width: number;
+}) {
+  const x = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    x.setValue(0);
+    if (!playing) {
+      return;
+    }
+    const travel = Math.max(12, width * 0.18);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(x, {
+          toValue: travel,
+          duration: 2200,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(x, {
+          toValue: 0,
+          duration: 2200,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [playing, width, x]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.locationBadge, {transform: [{translateX: x}]}]}>
+      <Text style={styles.locationText} numberOfLines={1}>
+        {text}
+      </Text>
+    </Animated.View>
+  );
+}
 
 function slotStillUri(clip: FrameClip | undefined): string | undefined {
   if (!clip) {
@@ -67,6 +174,13 @@ interface FramePlayerProps {
   forcePaused?: boolean;
   selectedSection?: StudioSection;
   onHeadlinePress?: (position: HeadlinePosition) => void;
+  clipVolume?: number;
+  bytesVolume?: number;
+  headlineMotion?: HeadlineMotion;
+  news?: StudioNewsExtras;
+  onNewsChange?: (patch: Partial<StudioNewsExtras>) => void;
+  onPlayingChange?: (playing: boolean) => void;
+  onAudioCue?: (cue: 'whoosh' | 'boom') => void;
 }
 
 export function FramePlayer({
@@ -88,6 +202,13 @@ export function FramePlayer({
   forcePaused = false,
   selectedSection = 'video',
   onHeadlinePress,
+  clipVolume = 1,
+  bytesVolume = 1,
+  headlineMotion = 'slide',
+  news,
+  onNewsChange,
+  onPlayingChange,
+  onAudioCue,
 }: FramePlayerProps) {
   const isFocused = useIsFocused();
   const [appActive, setAppActive] = useState(
@@ -154,6 +275,35 @@ export function FramePlayer({
       .join('|');
   }, [clipsBySlot, frame.slots]);
 
+  const slot0Pos = locateClip(slotLists[0] ?? [], picture.photoTime, time);
+  const topHeadline = currentHeadline(headlines.top, headlineSeconds, time);
+  const cueClipRef = useRef<number | null>(null);
+  const cueHeadlineRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!isPlaying) {
+      return;
+    }
+    const clipIndex = slot0Pos?.index ?? null;
+    if (clipIndex != null && cueClipRef.current != null && cueClipRef.current !== clipIndex) {
+      onAudioCue?.('whoosh');
+    }
+    cueClipRef.current = clipIndex;
+  }, [isPlaying, onAudioCue, slot0Pos?.index]);
+  useEffect(() => {
+    if (!isPlaying) {
+      return;
+    }
+    const headlineIndex = topHeadline?.index ?? null;
+    if (
+      headlineIndex != null &&
+      cueHeadlineRef.current != null &&
+      cueHeadlineRef.current !== headlineIndex
+    ) {
+      onAudioCue?.('boom');
+    }
+    cueHeadlineRef.current = headlineIndex;
+  }, [isPlaying, onAudioCue, topHeadline?.index]);
+
   // Mount slot decoders one-by-one so three 1080p files do not allocate at once.
   const [readySlots, setReadySlots] = useState(0);
   const readySlotsRef = useRef(0);
@@ -192,6 +342,10 @@ export function FramePlayer({
       setPlaying(false);
     }
   }, [forcePaused]);
+
+  useEffect(() => {
+    onPlayingChange?.(isPlaying);
+  }, [isPlaying, onPlayingChange]);
 
   const timeRef = useRef(time);
   timeRef.current = time;
@@ -395,7 +549,10 @@ export function FramePlayer({
                         width={slotW}
                         height={slotH}
                         playing={isPlaying}
-                        muted={slot !== 0}
+                        muted={
+                          (slot === 0 ? clipVolume : bytesVolume) <= 0
+                        }
+                        volume={slot === 0 ? clipVolume : bytesVolume}
                         localTime={pos.localTime}
                         seekToken={seekToken}
                         transition={transition}
@@ -446,6 +603,13 @@ export function FramePlayer({
                   headlineSeconds,
                   time,
                 );
+                const scrollerLines = splitNewsLines(news?.scrollerText ?? '');
+                const scrollText =
+                  scrollerLines.join('   •   ') || current?.text || '';
+                const scrollBottom =
+                  position === 'bottom' &&
+                  !!news?.scrollerEnabled &&
+                  !!scrollText;
                 // Follow the bar as the frame video resizes / moves it.
                 // Only write into a white bar that is empty at this moment.
                 const state = layout ? layout[position] : null;
@@ -466,7 +630,15 @@ export function FramePlayer({
                       },
                       headlineActive && styles.headlineBarActive,
                     ]}>
-                    {showText && current ? (
+                    {scrollBottom ? (
+                      <BottomScroller
+                        text={scrollText}
+                        width={bar.width * frameW}
+                        height={bar.height * frameH}
+                        playing={isPlaying}
+                        speed={news?.scrollerSpeed ?? 60}
+                      />
+                    ) : showText && current ? (
                       <HeadlineBarText
                         index={current.index}
                         text={current.text}
@@ -475,6 +647,7 @@ export function FramePlayer({
                         color="#C40018"
                         fontWeight={position === 'top' ? '700' : '900'}
                         animate={isPlaying}
+                        motion={headlineMotion}
                       />
                     ) : onHeadlinePress && !current ? (
                       <View pointerEvents="none" style={styles.headlineHint}>
@@ -484,6 +657,51 @@ export function FramePlayer({
                   </Pressable>
                 );
               })}
+
+              {news?.showTopLabel !== false && news?.labelLeft ? (
+                <View style={styles.labelLeft} pointerEvents="none">
+                  <Text style={styles.labelText} numberOfLines={1}>
+                    {news.labelLeft}
+                  </Text>
+                </View>
+              ) : null}
+              {news?.labelRight ? (
+                <View style={styles.labelRight} pointerEvents="none">
+                  <Text style={styles.labelText} numberOfLines={1}>
+                    {news.labelRight}
+                  </Text>
+                </View>
+              ) : null}
+              {splitNewsLines(news?.sideHeadlines ?? '').length > 0 ? (
+                <View style={styles.sideBox} pointerEvents="none">
+                  {splitNewsLines(news?.sideHeadlines ?? '')
+                    .slice(0, 5)
+                    .map(line => (
+                      <Text key={line} style={styles.sideLine} numberOfLines={1}>
+                        {line}
+                      </Text>
+                    ))}
+                </View>
+              ) : null}
+              {news?.locationEnabled && news.locationText ? (
+                <MovingLocationBadge
+                  text={news.locationText}
+                  playing={isPlaying}
+                  width={frameW}
+                />
+              ) : null}
+              {news?.reporterEnabled &&
+              reporterVisibleAt(news.reporterWhen, time) ? (
+                <ReporterCard
+                  news={news}
+                  canvasW={frameW}
+                  canvasH={frameH}
+                  interactive={!!onNewsChange}
+                  onMove={(reporterOffsetX, reporterOffsetY) =>
+                    onNewsChange?.({reporterOffsetX, reporterOffsetY})
+                  }
+                />
+              ) : null}
             </View>
           </View>
         </View>
@@ -504,6 +722,15 @@ export function FramePlayer({
 }
 
 const styles = StyleSheet.create({
+  scrollerClip: {
+    overflow: 'hidden',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  scrollerText: {
+    color: '#C40018',
+    fontWeight: '800',
+  },
   stage: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -593,6 +820,62 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     borderWidth: 2,
     borderColor: Colors.accentSoft,
+  },
+  labelLeft: {
+    position: 'absolute',
+    left: 8,
+    top: 6,
+    backgroundColor: Colors.accent,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 4,
+    maxWidth: '38%',
+  },
+  labelRight: {
+    position: 'absolute',
+    right: 8,
+    top: 6,
+    backgroundColor: Colors.accent,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 4,
+    maxWidth: '38%',
+  },
+  labelText: {
+    color: Colors.white,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  locationBadge: {
+    position: 'absolute',
+    left: 10,
+    bottom: '22%',
+    backgroundColor: Colors.accentBlue,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+    maxWidth: '46%',
+  },
+  locationText: {
+    color: Colors.white,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  sideBox: {
+    position: 'absolute',
+    right: 10,
+    top: '24%',
+    width: '34%',
+    backgroundColor: 'rgba(8,10,16,0.72)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    gap: 3,
+  },
+  sideLine: {
+    color: Colors.white,
+    fontSize: 9,
+    fontWeight: '700',
   },
   transport: {
     backgroundColor: 'rgba(18,21,28,0.95)',

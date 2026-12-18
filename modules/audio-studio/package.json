@@ -1,0 +1,15 @@
+{
+  "name": "audio-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voice recording and audio file picking for News Editor",
+  "main": "index.js",
+  "react-native": "index.js",
+  "license": "MIT",
+  "peerDependencies": {
+    "react-native": "*"
+  },
+  "swiftpmConfig": {
+    "name": "audio-studio"
+  }
+}

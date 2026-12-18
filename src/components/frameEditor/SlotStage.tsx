@@ -14,6 +14,7 @@ interface SlotStageProps {
   height: number;
   playing: boolean;
   muted: boolean;
+  volume?: number;
   localTime: number;
   seekToken: number;
   transition: TransitionId;
@@ -34,6 +35,7 @@ export function SlotStage({
   height,
   playing,
   muted,
+  volume = 1,
   localTime,
   seekToken,
   transition,
@@ -98,6 +100,7 @@ export function SlotStage({
     width,
     height,
     muted,
+    volume,
     seekToken,
     transition,
     previewToken,

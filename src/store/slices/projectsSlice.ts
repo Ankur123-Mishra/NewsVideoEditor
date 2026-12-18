@@ -36,6 +36,7 @@ export function createProjectFromTemplate(
     updatedAt: now,
     video: null,
     slotVideos: Array.from({length: slotCount}, () => null),
+    slotClips: {},
     videoPlacement: {
       fitMode: 'fill',
       scale: 1,

@@ -91,7 +91,7 @@ export function VideoSelectionScreen() {
           const next = [...prev];
           while (next.length < slotCount) {
             next.push(null);
-          }
+          } 
           next[slot] = picked;
           return next;
         });

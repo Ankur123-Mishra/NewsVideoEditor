@@ -16,6 +16,7 @@ interface SlotClipsCardProps {
   onRemove: (clipId: string) => void;
   onMove: (clipId: string, direction: -1 | 1) => void;
   onClear: () => void;
+  onToggleMute?: (clipId: string) => void;
 }
 
 export function SlotClipsCard({
@@ -29,6 +30,7 @@ export function SlotClipsCard({
   onRemove,
   onMove,
   onClear,
+  onToggleMute,
 }: SlotClipsCardProps) {
   const title = slotCount > 1 ? `Slot ${slotIndex + 1}` : 'Clips';
   const isActive = active && slotCount > 1;
@@ -91,6 +93,13 @@ export function SlotClipsCard({
                   {formatDuration(clipDuration(clip, photoTime))}
                 </Text>
               </View>
+              {clip.type === 'video' && onToggleMute ? (
+                <Pressable
+                  onPress={() => onToggleMute(clip.id)}
+                  style={styles.iconBtn}>
+                  <Text style={styles.iconText}>{clip.muted ? '🔇' : '🔊'}</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 disabled={i === 0}
                 onPress={() => onMove(clip.id, -1)}

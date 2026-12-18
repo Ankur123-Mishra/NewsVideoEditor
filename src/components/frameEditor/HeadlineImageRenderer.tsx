@@ -21,6 +21,8 @@ export interface HeadlineImageSpec {
   height: number;
   fontWeight: '600' | '700' | '800' | '900';
   color: string;
+  backgroundColor?: string;
+  fontScale?: number;
 }
 
 export interface HeadlineImageRendererHandle {
@@ -114,15 +116,22 @@ export const HeadlineImageRenderer = forwardRef<HeadlineImageRendererHandle>(
         pointerEvents="none"
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
-        style={[styles.bar, {width: LOGICAL_WIDTH, height: logicalHeight}]}>
+        style={[
+          styles.bar,
+          {
+            width: LOGICAL_WIDTH,
+            height: logicalHeight,
+            backgroundColor: spec.backgroundColor ?? '#FFFFFF',
+          },
+        ]}>
         <Text
           numberOfLines={1}
           adjustsFontSizeToFit
-          minimumFontScale={0.5}
+          minimumFontScale={0.4}
           style={{
             color: spec.color,
             fontWeight: spec.fontWeight,
-            fontSize: logicalHeight * 0.58,
+            fontSize: logicalHeight * (spec.fontScale ?? 0.58),
             paddingHorizontal: logicalHeight * 0.25,
           }}>
           {spec.text}

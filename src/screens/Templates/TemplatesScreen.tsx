@@ -17,7 +17,7 @@ import type {NewsTemplate, RootStackParamList} from '../../types';
 import {Colors, Spacing, Typography} from '../../constants/theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Templates'>;
-
+ 
 export function TemplatesScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
@@ -45,8 +45,8 @@ export function TemplatesScreen() {
           </Pressable>
         </View>
         <Text style={styles.intro}>
-          Choose a news template. Background, banners, logo aur video slots JSON
-          layout se set hote hain — values editor me change kar sakte ho.
+          Choose the Bharat News JSON frame. Background, banners, logo aur video
+          slots layout se set hote hain — values editor me change kar sakte ho.
         </Text>
         <View style={styles.grid}>
           {templates.map(template => (

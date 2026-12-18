@@ -8,7 +8,10 @@ interface LayeredSlotVideoProps {
   media: VideoAsset;
   playing: boolean;
   muted: boolean;
+  volume?: number;
   fitMode: VideoFitMode;
+  /** Repeat only when this slot has a single clip, like video frames. */
+  repeat?: boolean;
   /** Only seek when this bumps (scrub / loop reset) — never every frame */
   seekToken: number;
   seekTime: number;
@@ -19,7 +22,9 @@ function LayeredSlotVideoImpl({
   media,
   playing,
   muted,
+  volume = 1,
   fitMode,
+  repeat = true,
   seekToken,
   seekTime,
   onDuration,
@@ -65,8 +70,9 @@ function LayeredSlotVideoImpl({
         style={styles.media}
         resizeMode={fitMode === 'fit' ? 'contain' : 'cover'}
         paused={!playing || !ready}
-        muted={muted}
-        repeat
+        muted={muted || volume <= 0}
+        volume={Math.max(0, Math.min(1, volume))}
+        repeat={repeat}
         controls={false}
         progressUpdateInterval={250}
         {...SAFE_VIDEO_PROPS}
@@ -106,7 +112,9 @@ export const LayeredSlotVideo = React.memo(
     prev.media.uri === next.media.uri &&
     prev.playing === next.playing &&
     prev.muted === next.muted &&
+    prev.volume === next.volume &&
     prev.fitMode === next.fitMode &&
+    prev.repeat === next.repeat &&
     prev.seekToken === next.seekToken &&
     prev.onDuration === next.onDuration,
 );

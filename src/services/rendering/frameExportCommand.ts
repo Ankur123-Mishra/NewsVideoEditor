@@ -23,6 +23,25 @@ export interface PlannedSlot {
   clips: PlannedClip[];
   /** how the slot follows the moving green area of the frame video */
   motion?: SlotMotion | null;
+  /** 0 - 1, applied to this slot's clip audio */
+  volume?: number;
+}
+
+export interface PlannedOverlay {
+  path: string;
+  /** pixel position, or an ffmpeg x expression */
+  x: number | string;
+  y: number;
+  ranges?: [number, number][];
+}
+
+export interface PlannedPhotoOverlay {
+  path: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  ranges?: [number, number][];
 }
 
 export interface PlannedHeadlineImage {
@@ -45,6 +64,8 @@ export interface FrameExportBuildInput {
   transition: TransitionId;
   picture: PictureSettings;
   headlineImages: PlannedHeadlineImage[];
+  overlays?: PlannedOverlay[];
+  photoOverlays?: PlannedPhotoOverlay[];
   outputPath: string;
   encoder: VideoEncoder;
 }
@@ -171,16 +192,16 @@ export function buildFrameExportArgs(input: FrameExportBuildInput): {
     extra = '',
   ) => {
     const next = `L${layer++}`;
-    filters.push(`[${current}][${label}]overlay=${x}:${y}${extra}[${next}]`);
+    const ox =
+      typeof x === 'string' && /[^0-9.-]/.test(x) ? `x='${x}'` : `x=${x}`;
+    const oy =
+      typeof y === 'string' && /[^0-9.-]/.test(String(y)) ? `y='${y}'` : `y=${y}`;
+    filters.push(`[${current}][${label}]overlay=${ox}:${oy}${extra}[${next}]`);
     current = next;
   };
 
   // ---- clips ---------------------------------------------------------
   const eq = pictureFilter(input.picture);
-  const audioLabels: string[] = [];
-  // Only the first slot carries sound (like the preview).
-  const wantAudio =
-    input.slots[0]?.clips.some(c => c.type === 'video' && c.hasAudio) ?? false;
 
   input.slots.forEach((slot, si) => {
     if (slot.clips.length === 0) {
@@ -256,21 +277,6 @@ export function buildFrameExportArgs(input: FrameExportBuildInput): {
           break;
       }
       segLabels.push(label);
-
-      if (si === 0 && wantAudio) {
-        const aLabel = `a${k}`;
-        if (clip.type === 'video' && clip.hasAudio) {
-          filters.push(
-            `[${idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,` +
-              `apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS[${aLabel}]`,
-          );
-        } else {
-          filters.push(
-            `anullsrc=r=44100:cl=stereo,atrim=duration=${d},asetpts=PTS-STARTPTS[${aLabel}]`,
-          );
-        }
-        audioLabels.push(aLabel);
-      }
     });
 
     const slotLabel = `slot${si}`;
@@ -323,16 +329,90 @@ export function buildFrameExportArgs(input: FrameExportBuildInput): {
     stack(`hl${i}`, img.x, img.y, `:enable='${enable}'`);
   });
 
+  input.overlays?.forEach((overlay, i) => {
+    const idx = addInput(
+      ['-loop', '1', '-framerate', String(EXPORT_FPS), '-t', D],
+      overlay.path,
+    );
+    filters.push(`[${idx}:v]format=yuva420p[ov${i}]`);
+    const enable = overlay.ranges?.length
+      ? `:enable='${overlay.ranges
+          .map(([a, b]) => `between(t,${a.toFixed(2)},${b.toFixed(2)})`)
+          .join('+')}'`
+      : '';
+    stack(`ov${i}`, overlay.x, overlay.y, enable);
+  });
+
+  input.photoOverlays?.forEach((photo, i) => {
+    const idx = addInput(['-loop', '1', '-t', D], photo.path);
+    filters.push(
+      `[${idx}:v]scale=${photo.w}:${photo.h}:force_original_aspect_ratio=increase,` +
+        `crop=${photo.w}:${photo.h},format=yuva420p[ph${i}]`,
+    );
+    const enable = photo.ranges?.length
+      ? `:enable='${photo.ranges
+          .map(([a, b]) => `between(t,${a.toFixed(2)},${b.toFixed(2)})`)
+          .join('+')}'`
+      : '';
+    stack(`ph${i}`, photo.x, photo.y, enable);
+  });
+
   filters.push(`[${current}]format=yuv420p[vout]`);
 
   // ---- audio ---------------------------------------------------------
-  const hasAudio = wantAudio && audioLabels.length > 0;
-  if (hasAudio) {
-    if (audioLabels.length === 1) {
-      filters.push(`[${audioLabels[0]}]atrim=duration=${D}[aout]`);
+  const slotAudio: string[] = [];
+  input.slots.forEach((slot, si) => {
+    const vol = slot.volume ?? 1;
+    if (vol <= 0 || slot.clips.length === 0) {
+      return;
+    }
+    const segments = planSegments(slot.clips, duration);
+    const labels: string[] = [];
+    let anyAudio = false;
+    segments.forEach((seg, k) => {
+      const d = sec(seg.duration);
+      const aLabel = `sa${si}_${k}`;
+      if (seg.clip.type === 'video' && seg.clip.hasAudio) {
+        const idx = addInput(
+          seg.loop ? ['-stream_loop', '-1'] : [],
+          seg.clip.path,
+        );
+        filters.push(
+          `[${idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,` +
+            `apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS[${aLabel}]`,
+        );
+        anyAudio = true;
+      } else {
+        filters.push(
+          `anullsrc=r=44100:cl=stereo,atrim=duration=${d},asetpts=PTS-STARTPTS[${aLabel}]`,
+        );
+      }
+      labels.push(aLabel);
+    });
+    if (!anyAudio || labels.length === 0) {
+      return;
+    }
+    const joined = `slotA${si}`;
+    if (labels.length === 1) {
+      filters.push(
+        `[${labels[0]}]volume=${vol.toFixed(2)},apad=whole_dur=${D},atrim=duration=${D}[${joined}]`,
+      );
     } else {
       filters.push(
-        `${audioLabels.map(l => `[${l}]`).join('')}concat=n=${audioLabels.length}:v=0:a=1,` +
+        `${labels.map(l => `[${l}]`).join('')}concat=n=${labels.length}:v=0:a=1,` +
+          `volume=${vol.toFixed(2)},apad=whole_dur=${D},atrim=duration=${D}[${joined}]`,
+      );
+    }
+    slotAudio.push(joined);
+  });
+
+  const hasAudio = slotAudio.length > 0;
+  if (hasAudio) {
+    if (slotAudio.length === 1) {
+      filters.push(`[${slotAudio[0]}]atrim=duration=${D}[aout]`);
+    } else {
+      filters.push(
+        `${slotAudio.map(l => `[${l}]`).join('')}amix=inputs=${slotAudio.length}:duration=first:dropout_transition=0:normalize=0,` +
           `atrim=duration=${D}[aout]`,
       );
     }

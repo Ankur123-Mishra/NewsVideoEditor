@@ -18,6 +18,7 @@
     "@react-navigation/native-stack": "^7.21.2",
     "@reduxjs/toolkit": "^2.16.0",
     "@wekor/ffmpeg-kit-react-native": "^9.0.2",
+    "audio-studio": "file:./modules/audio-studio",
     "react": "19.3.0",
     "react-native": "0.89.0",
     "react-native-fs": "^2.20.0",

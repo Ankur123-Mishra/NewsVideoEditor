@@ -7,6 +7,7 @@ import {EditorScreen} from '../screens/Editor/EditorScreen';
 import {ProjectsScreen} from '../screens/Projects/ProjectsScreen';
 import {ExportScreen} from '../screens/Export/ExportScreen';
 import {FrameEditorScreen} from '../screens/FrameEditor/FrameEditorScreen';
+import {NewsTextEditorScreen} from '../screens/NewsTextEditor/NewsTextEditorScreen';
 // Preview & export screen is disabled; export now happens from the editor modal.
 // import {FrameExportScreen} from '../screens/FrameExport/FrameExportScreen';
 import {SettingsScreen} from '../screens/Settings/SettingsScreen';
@@ -41,6 +42,11 @@ export function RootNavigator() {
         <Stack.Screen
           name="FrameEditor"
           component={FrameEditorScreen}
+          options={{headerShown: false}}
+        />
+        <Stack.Screen
+          name="NewsTextEditor"
+          component={NewsTextEditorScreen}
           options={{headerShown: false}}
         />
         <Stack.Screen

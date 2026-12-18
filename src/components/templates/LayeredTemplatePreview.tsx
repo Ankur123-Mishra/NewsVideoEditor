@@ -16,13 +16,28 @@ import {
 } from '../../templates/layeredTemplate';
 import type {
   EditorProject,
+  FrameClip,
+  HeadlineMotion,
   RectLayout,
+  StudioNewsExtras,
   StudioSection,
   VideoAsset,
 } from '../../types';
+import {locateClip} from '../../frames/timeline';
+import {
+  TEMPLATE_PHOTO_TIME,
+  clipToVideoAsset,
+  slotClipsOf,
+} from '../../templates/slotClips';
 import {ScrollingTicker} from '../editor/ScrollingTicker';
 import {SelectableRegion} from '../editor/SelectableRegion';
 import {LayeredSlotVideo} from './LayeredSlotVideo';
+import {HeadlineBarText} from '../frameEditor/HeadlineBarText';
+import {ReporterCard} from '../frameEditor/ReporterCard';
+import {
+  reporterVisibleAt,
+  splitNewsLines,
+} from '../frameEditor/newsTiming';
 
 export interface LayeredSectionPress {
   section: StudioSection;
@@ -35,10 +50,18 @@ interface LayeredTemplatePreviewProps {
   width: number;
   playing?: boolean;
   muted?: boolean;
+  clipVolume?: number;
+  bytesVolume?: number;
+  headlineSeconds?: number;
+  headlineMotion?: HeadlineMotion;
+  news?: StudioNewsExtras;
+  onNewsChange?: (patch: Partial<StudioNewsExtras>) => void;
   style?: StyleProp<ViewStyle>;
   /** Bumps only on scrub-end / loop — never every frame */
   seekToken?: number;
   seekTime?: number;
+  previewTime?: number;
+  photoTime?: number;
   onBackgroundDuration?: (seconds: number) => void;
   interactive?: boolean;
   activeSlot?: number;
@@ -68,6 +91,17 @@ function slotVideo(
   return null;
 }
 
+function slotClipAt(
+  project: EditorProject,
+  index: number,
+  time: number,
+  photoTime: number,
+): {clip: FrameClip | null; clips: FrameClip[]} {
+  const clips = slotClipsOf(project, index);
+  const pos = locateClip(clips, photoTime, time);
+  return {clip: pos ? clips[pos.index] : null, clips};
+}
+
 function scaleFont(size: number | undefined, canvasW: number, refW: number) {
   const base = size ?? 24;
   return Math.max(8, (base * canvasW) / refW);
@@ -79,9 +113,17 @@ export function LayeredTemplatePreview({
   width,
   playing = false,
   muted = true,
+  clipVolume = 1,
+  bytesVolume = 1,
+  headlineSeconds = 4,
+  headlineMotion = 'slide',
+  news,
+  onNewsChange,
   style,
   seekToken = 0,
   seekTime = 0,
+  previewTime = 0,
+  photoTime = TEMPLATE_PHOTO_TIME,
   onBackgroundDuration,
   interactive = false,
   activeSlot = 0,
@@ -104,9 +146,17 @@ export function LayeredTemplatePreview({
       width={width}
       playing={playing}
       muted={muted}
+      clipVolume={clipVolume}
+      bytesVolume={bytesVolume}
+      headlineSeconds={headlineSeconds}
+      headlineMotion={headlineMotion}
+      news={news}
+      onNewsChange={onNewsChange}
       style={style}
       seekToken={seekToken}
       seekTime={seekTime}
+      previewTime={previewTime}
+      photoTime={photoTime}
       onBackgroundDuration={onBackgroundDuration}
       interactive={interactive}
       activeSlot={activeSlot}
@@ -122,9 +172,17 @@ function LayeredCanvas({
   width,
   playing,
   muted,
+  clipVolume,
+  bytesVolume,
+  headlineSeconds,
+  headlineMotion,
+  news,
+  onNewsChange,
   style,
   seekToken,
   seekTime,
+  previewTime,
+  photoTime,
   onBackgroundDuration,
   interactive,
   activeSlot,
@@ -136,9 +194,17 @@ function LayeredCanvas({
   width: number;
   playing: boolean;
   muted: boolean;
+  clipVolume: number;
+  bytesVolume: number;
+  headlineSeconds: number;
+  headlineMotion: HeadlineMotion;
+  news?: StudioNewsExtras;
+  onNewsChange?: (patch: Partial<StudioNewsExtras>) => void;
   style?: StyleProp<ViewStyle>;
   seekToken: number;
   seekTime: number;
+  previewTime: number;
+  photoTime: number;
   onBackgroundDuration?: (seconds: number) => void;
   interactive: boolean;
   activeSlot: number;
@@ -161,13 +227,12 @@ function LayeredCanvas({
 
   const [headlineIndex, setHeadlineIndex] = useState(0);
   const headlineLines = useMemo(() => {
-    const custom = project.headlines.main.text?.trim();
-    if (custom && !layered.headlineLines.includes(custom)) {
-      return [custom, ...layered.headlineLines.filter(l => l !== custom)];
-    }
-    if (custom) {
-      const rest = layered.headlineLines.filter(l => l !== custom);
-      return [custom, ...rest];
+    const custom = (project.headlines.main.text ?? '')
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean);
+    if (custom.length > 0) {
+      return custom;
     }
     return layered.headlineLines;
   }, [layered.headlineLines, project.headlines.main.text]);
@@ -176,11 +241,12 @@ function LayeredCanvas({
     if (!playing || headlineLines.length <= 1) {
       return;
     }
+    const holdMs = Math.max(2000, headlineSeconds * 1000);
     const id = setInterval(() => {
       setHeadlineIndex(i => (i + 1) % headlineLines.length);
-    }, 2000);
+    }, holdMs);
     return () => clearInterval(id);
-  }, [playing, headlineLines.length]);
+  }, [headlineSeconds, playing, headlineLines.length]);
 
   // Seek background only when seekToken bumps (not on every clock tick)
   useEffect(() => {
@@ -197,27 +263,39 @@ function LayeredCanvas({
   const logoUri = project.logo.uri ?? project.logo.localPath;
   const logoRect = absRect(layered.logo.rect, width, height);
 
-  const tickerConfig = useMemo(
-    () => ({
+  const tickerConfig = useMemo(() => {
+    const scrollerLines = splitNewsLines(news?.scrollerText ?? '');
+    return {
       ...project.ticker,
       messages:
-        project.ticker.messages.length > 0
-          ? project.ticker.messages
-          : layered.tickerItems.map((text, i) => ({
-              id: `lt_${i}`,
-              text,
-            })),
+        scrollerLines.length > 0
+          ? scrollerLines.map((text, i) => ({id: `sc_${i}`, text}))
+          : project.ticker.messages.length > 0
+            ? project.ticker.messages
+            : layered.tickerItems.map((text, i) => ({
+                id: `lt_${i}`,
+                text,
+              })),
       speed: Math.max(
         30,
-        Math.round(
-          (layered.tickerSpeedPxPerSecond * width) / layered.referenceWidth,
-        ),
+        news?.scrollerSpeed ??
+          Math.round(
+            (layered.tickerSpeedPxPerSecond * width) / layered.referenceWidth,
+          ),
       ),
       backgroundColor: 'transparent' as const,
       textColor: project.ticker.textColor || '#FFFFFF',
       fontSize: scaleFont(42, width, layered.referenceWidth),
-    }),
-    [project.ticker, layered.tickerItems, layered.tickerSpeedPxPerSecond, layered.referenceWidth, width],
+    };
+  }, [
+      project.ticker,
+      layered.tickerItems,
+      layered.tickerSpeedPxPerSecond,
+      layered.referenceWidth,
+      width,
+      news?.scrollerText,
+      news?.scrollerSpeed,
+    ],
   );
 
   const bottomBannerRect = layered.bottomBanner
@@ -268,7 +346,14 @@ function LayeredCanvas({
       {/* Video slots — native playback, seek only on seekToken */}
       {layered.videoSlots.map((slot, index) => {
         const rect = absRect(slot.rect, width, height);
-        const media = slotVideo(project, index);
+        const {clip, clips} = slotClipAt(
+          project,
+          index,
+          previewTime,
+          photoTime,
+        );
+        const seekPos = locateClip(clips, photoTime, seekTime);
+        const media = clip ? clipToVideoAsset(clip) : slotVideo(project, index);
         const placeholder = getLayeredAsset(layered.id, slot.placeholderAsset);
         const radius = (slot.radius * width) / layered.referenceWidth;
         const frameW = (slot.frameWidth * width) / layered.referenceWidth;
@@ -297,14 +382,24 @@ function LayeredCanvas({
                 backgroundColor: '#111',
               },
             ]}>
-            {media?.uri ? (
+            {clip?.type === 'photo' ? (
+              <Image
+                source={{uri: clip.uri}}
+                style={styles.fill}
+                resizeMode={
+                  project.videoPlacement.fitMode === 'fit' ? 'contain' : 'cover'
+                }
+              />
+            ) : media?.uri ? (
               <LayeredSlotVideo
                 media={media}
                 playing={playing}
-                muted={muted || index !== 0}
+                muted={muted || (index === 0 ? clipVolume : bytesVolume) <= 0}
+                volume={index === 0 ? clipVolume : bytesVolume}
                 fitMode={project.videoPlacement.fitMode}
+                repeat={clips.length <= 1}
                 seekToken={seekToken}
-                seekTime={seekTime}
+                seekTime={seekPos?.localTime ?? seekTime}
               />
             ) : placeholder ? (
               <Image
@@ -340,7 +435,8 @@ function LayeredCanvas({
         />
       ) : null}
 
-      {project.graphics.showBreakingBanner !== false ? (
+      {project.graphics.showBreakingBanner !== false &&
+      news?.showTopLabel !== false ? (
         <SelectableRegion
           active={interactive && selectedSection === 'headline'}
           accessibilityLabel="Breaking label"
@@ -353,6 +449,7 @@ function LayeredCanvas({
           <TextBlock
             region={layered.breakingLabel}
             text={
+              news?.labelLeft?.trim() ||
               project.graphics.breakingText?.trim() ||
               layered.breakingLabel.defaultText
             }
@@ -374,14 +471,16 @@ function LayeredCanvas({
               : undefined
           }
           style={absRect(layered.mainHeadline.rect, width, height)}>
-          <TextBlock
-            region={layered.mainHeadline}
+          <HeadlineBarText
+            index={headlineIndex}
             text={headlineLines[headlineIndex % headlineLines.length]}
-            width={width}
-            height={height}
-            refW={layered.referenceWidth}
-            overrideColor={project.headlines.main.color}
-            fill
+            width={absRect(layered.mainHeadline.rect, width, height).width}
+            height={absRect(layered.mainHeadline.rect, width, height).height}
+            color={project.headlines.main.color || '#FFFFFF'}
+            fontWeight="800"
+            animate={playing}
+            motion={headlineMotion}
+            backgroundColor="transparent"
           />
         </SelectableRegion>
       ) : null}
@@ -452,6 +551,7 @@ function LayeredCanvas({
         <TextBlock
           region={layered.tickerLabel}
           text={
+            news?.labelRight?.trim() ||
             project.headlines.secondary.text?.trim() ||
             layered.tickerLabel.defaultText
           }
@@ -462,7 +562,9 @@ function LayeredCanvas({
         />
       </SelectableRegion>
 
-      {project.ticker.visible && bottomBannerRect ? (
+      {project.ticker.visible &&
+      news?.scrollerEnabled !== false &&
+      bottomBannerRect ? (
         <SelectableRegion
           active={interactive && selectedSection === 'ticker'}
           accessibilityLabel="News ticker"
@@ -489,6 +591,39 @@ function LayeredCanvas({
             playing={playing}
           />
         </SelectableRegion>
+      ) : null}
+
+      {splitNewsLines(news?.sideHeadlines ?? '').length > 0 ? (
+        <View pointerEvents="none" style={[styles.sideBox, {top: height * 0.26}]}>
+          {splitNewsLines(news?.sideHeadlines ?? '')
+            .slice(0, 5)
+            .map(line => (
+              <Text key={line} numberOfLines={1} style={styles.sideLine}>
+                {line}
+              </Text>
+            ))}
+        </View>
+      ) : null}
+
+      {news?.locationEnabled && news.locationText ? (
+        <View pointerEvents="none" style={styles.locationBadge}>
+          <Text style={styles.locationText} numberOfLines={1}>
+            {news.locationText}
+          </Text>
+        </View>
+      ) : null}
+
+      {news?.reporterEnabled &&
+      reporterVisibleAt(news.reporterWhen, previewTime) ? (
+        <ReporterCard
+          news={news}
+          canvasW={width}
+          canvasH={height}
+          interactive={!!onNewsChange}
+          onMove={(reporterOffsetX, reporterOffsetY) =>
+            onNewsChange?.({reporterOffsetX, reporterOffsetY})
+          }
+        />
       ) : null}
     </View>
   );
@@ -583,5 +718,35 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.35)',
     borderStyle: 'dashed',
     backgroundColor: 'rgba(0,0,0,0.25)',
+  },
+  sideBox: {
+    position: 'absolute',
+    right: 12,
+    width: '28%',
+    backgroundColor: 'rgba(8,10,16,0.72)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    gap: 3,
+  },
+  sideLine: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  locationBadge: {
+    position: 'absolute',
+    left: 12,
+    bottom: '22%',
+    backgroundColor: '#1B6BFF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+    maxWidth: '42%',
+  },
+  locationText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

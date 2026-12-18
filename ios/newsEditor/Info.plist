@@ -43,7 +43,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>News Editor needs the camera to record clips for your news video.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>News Editor may access audio tracks when importing videos.</string>
+	<string>News Editor needs the microphone to record your voice and attach it to the news video.</string>
 	<key>RCTNewArchEnabled</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

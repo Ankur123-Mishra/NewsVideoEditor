@@ -27,6 +27,11 @@ import {CollapsibleCard} from '../../components/frameEditor/CollapsibleCard';
 import {TransitionSection} from '../../components/frameEditor/TransitionSection';
 import {PictureSection} from '../../components/frameEditor/PictureSection';
 import {TimelineBar} from '../../components/frameEditor/TimelineBar';
+import {StudioTabBar} from '../../components/frameEditor/StudioTabBar';
+import {AudioPanel} from '../../components/frameEditor/AudioPanel';
+import {NewsPanel} from '../../components/frameEditor/NewsPanel';
+import {MusicPickerSheet} from '../../components/frameEditor/MusicPickerSheet';
+import {StudioAudioLayer} from '../../components/frameEditor/StudioAudioLayer';
 import {LayeredTemplatePlayer} from '../../components/templates/LayeredTemplatePlayer';
 import {NewsFramePreview} from '../../components/templates/NewsFramePreview';
 import {EditorPanels} from '../../components/editor/EditorPanels';
@@ -38,8 +43,17 @@ import {
 import {getFrame} from '../../frames/frames';
 import {getTransitionLabel} from '../../frames/transitions';
 import {getTemplateById} from '../../templates';
+import {
+  TEMPLATE_PHOTO_TIME,
+  patchSlotClips,
+  slotClipsOf,
+  templateHasMedia,
+  templateTimelineDuration,
+} from '../../templates/slotClips';
 import {useAppDispatch, useAppSelector} from '../../hooks/redux';
 import {
+  DEFAULT_AUDIO,
+  DEFAULT_NEWS,
   addClips,
   addHeadline,
   clearSlot,
@@ -53,7 +67,10 @@ import {
   setAspect,
   setFrame,
   setHeadlineSeconds,
+  setAudio,
+  setNews,
   setPicture,
+  toggleClipMute,
   setSelectedSection,
   setStudioTemplate,
   setTransition,
@@ -67,8 +84,17 @@ import {
   saveFrameEditorState,
 } from '../../services/storage/frameEditorStorage';
 import {
+  ensureStudioSounds,
+  type StudioSoundFiles,
+} from '../../services/audio/studioAudio';
+import {pickMusicFromFiles} from '../../services/audio/pickMusic';
+import {
+  pickAudioFromFiles,
+  startVoiceRecording,
+  stopVoiceRecording,
+} from '../../services/audio/audioStudio';
+import {
   pickClipsFromGallery,
-  pickVideoFromGallery,
   recordClipWithCamera,
 } from '../../services/gallery/mediaPicker';
 import {
@@ -92,9 +118,9 @@ import type {
   FrameExportQuality,
   RootStackParamList,
   StudioSection,
+  StudioTab,
   TemplateId,
   TransitionId,
-  VideoAsset,
 } from '../../types';
 import {Colors, Radii, Spacing} from '../../constants/theme';
 
@@ -115,17 +141,6 @@ const SECTION_LABEL: Record<StudioSection, string> = {
 type Nav = NativeStackNavigationProp<RootStackParamList, 'FrameEditor'>;
 type Route = RouteProp<RootStackParamList, 'FrameEditor'>;
 
-function clipToVideo(clip: FrameClip): VideoAsset {
-  return {
-    uri: clip.uri,
-    localPath: clip.uri,
-    duration: clip.duration,
-    width: 1280,
-    height: 720,
-    fileName: clip.fileName,
-  };
-}
-
 export function FrameEditorScreen() {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
@@ -134,6 +149,8 @@ export function FrameEditorScreen() {
   const {width: winW, height: winH} = useWindowDimensions();
 
   const editor = useAppSelector(s => s.frameEditor);
+  const audio = {...DEFAULT_AUDIO, ...(editor.audio ?? {})};
+  const news = {...DEFAULT_NEWS, ...(editor.news ?? {})};
   const isPlaying = useAppSelector(s => s.editor.isPlaying);
   const projectFromStore = useAppSelector(s => {
     const id = route.params?.projectId;
@@ -159,6 +176,18 @@ export function FrameEditorScreen() {
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState('');
   const [classicTime, setClassicTime] = useState(0);
+  const [activeTab, setActiveTab] = useState<StudioTab>('video');
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [sounds, setSounds] = useState<StudioSoundFiles | null>(null);
+  const [studioPlaying, setStudioPlaying] = useState(false);
+  const [audioCue, setAudioCue] = useState<{
+    id: number;
+    kind: 'whoosh' | 'boom';
+  } | null>(null);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [recordBusy, setRecordBusy] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recordStartedAt = useRef<number | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const projectSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renderer = useRef<HeadlineImageRendererHandle>(null);
@@ -166,6 +195,24 @@ export function FrameEditorScreen() {
   useEffect(() => {
     dispatch(loadProjects());
   }, [dispatch]);
+
+  useEffect(() => {
+    ensureStudioSounds()
+      .then(setSounds)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!recordingVoice) {
+      return;
+    }
+    const id = setInterval(() => {
+      if (recordStartedAt.current) {
+        setRecordSeconds((Date.now() - recordStartedAt.current) / 1000);
+      }
+    }, 250);
+    return () => clearInterval(id);
+  }, [recordingVoice]);
 
   // ---- autosave --------------------------------------------------------
   useEffect(() => {
@@ -217,7 +264,9 @@ export function FrameEditorScreen() {
       return;
     }
     dispatch(setActiveProject(found.id));
-    dispatch(setStudioTemplate(found.templateId));
+    if (getTemplateById(found.templateId)) {
+      dispatch(setStudioTemplate(found.templateId));
+    }
   }, [dispatch, hydrated, projectFromStore, route.params?.projectId]);
 
   const templateProject: EditorProject | null = useMemo(() => {
@@ -278,20 +327,18 @@ export function FrameEditorScreen() {
     );
   };
 
-  const assignSlotVideo = (slot: number, video: VideoAsset) => {
+  const patchTemplateSlotClips = (slot: number, clips: FrameClip[]) => {
     if (!templateProject || !template) {
       return;
     }
-    const slotCount = template.videoSlotCount ?? 1;
-    const nextSlots = [...(templateProject.slotVideos ?? [])];
-    while (nextSlots.length < slotCount) {
-      nextSlots.push(null);
-    }
-    nextSlots[slot] = video;
-    patchTemplateProject({
-      slotVideos: nextSlots,
-      video: slot === 0 ? video : templateProject.video ?? nextSlots[0],
-    });
+    patchTemplateProject(
+      patchSlotClips(
+        templateProject,
+        slot,
+        clips,
+        template.videoSlotCount ?? 1,
+      ),
+    );
     dispatch(setActiveSlot(slot));
     dispatch(setSelectedSection('video'));
   };
@@ -307,18 +354,19 @@ export function FrameEditorScreen() {
         setTimeout(resolve, Platform.OS === 'ios' ? 400 : 80),
       );
       try {
-        if (isTemplate) {
-          const video = await pickVideoFromGallery();
-          if (video) {
-            assignSlotVideo(slot, video);
-          }
+        const clips = await picker();
+        if (clips.length === 0) {
           return;
         }
-        const clips = await picker();
-        if (clips.length > 0) {
-          dispatch(addClips({slot, clips}));
-          dispatch(setActiveSlot(slot));
+        if (isTemplate) {
+          const existing = templateProject
+            ? slotClipsOf(templateProject, slot)
+            : [];
+          patchTemplateSlotClips(slot, [...existing, ...clips]);
+          return;
         }
+        dispatch(addClips({slot, clips}));
+        dispatch(setActiveSlot(slot));
       } catch (e) {
         Alert.alert(
           'Could not add media',
@@ -336,10 +384,8 @@ export function FrameEditorScreen() {
   const onTemplateSlotPress = (slot: number) => {
     dispatch(setActiveSlot(slot));
     dispatch(setSelectedSection('video'));
-    const media =
-      templateProject?.slotVideos?.[slot] ??
-      (slot === 0 ? templateProject?.video : null);
-    if (!media) {
+    const clips = templateProject ? slotClipsOf(templateProject, slot) : [];
+    if (clips.length === 0) {
       setAddSlot(slot);
     }
   };
@@ -359,6 +405,12 @@ export function FrameEditorScreen() {
       return;
     }
     dispatch(setSelectedSection(press.section));
+    if (press.section === 'headline' || press.section === 'ticker') {
+      setActiveTab('news');
+      navigation.navigate('NewsTextEditor', {
+        focus: press.section === 'ticker' ? 'ticker' : 'headline',
+      });
+    }
   };
 
   const onClipDuration = useCallback(
@@ -438,9 +490,7 @@ export function FrameEditorScreen() {
   const hasClips = Object.values(editor.clipsBySlot).some(
     list => list.length > 0,
   );
-  const templateHasVideo = !!(
-    templateProject?.video || templateProject?.slotVideos?.some(Boolean)
-  );
+  const templateHasVideo = templateHasMedia(templateProject);
 
   /** Video-frame export stays on this screen. Custom templates use Export. */
   const openExport = async () => {
@@ -513,37 +563,22 @@ export function FrameEditorScreen() {
   };
 
   const cameraThenAssign = async (slot: number) => {
-    if (!isTemplate) {
-      return runPicker(slot, recordClipWithCamera);
-    }
-    setBusy(true);
-    setAddSlot(null);
-    await new Promise<void>(resolve =>
-      setTimeout(resolve, Platform.OS === 'ios' ? 400 : 80),
-    );
-    try {
-      const clips = await recordClipWithCamera();
-      const clip = clips[0];
-      if (clip) {
-        assignSlotVideo(slot, clipToVideo(clip));
-      }
-    } catch (e) {
-      Alert.alert(
-        'Could not add media',
-        e instanceof Error ? e.message : 'Unknown error',
-      );
-    } finally {
-      setBusy(false);
-    }
+    return runPicker(slot, recordClipWithCamera);
   };
 
   // ---- layout ----------------------------------------------------------
+  const studioChrome = activeTab === 'video';
   const previewMaxWidth = winW - Spacing.lg * 2;
   const previewMaxHeight = Math.max(
     180,
     Math.min(
-      winH * (editor.aspect === '9:16' && !isTemplate ? 0.42 : 0.34),
-      420,
+      winH *
+        (studioChrome
+          ? editor.aspect === '9:16' && !isTemplate
+            ? 0.42
+            : 0.34
+          : 0.4),
+      studioChrome ? 420 : 480,
     ),
   );
 
@@ -554,7 +589,151 @@ export function FrameEditorScreen() {
     addSlot === null &&
     !busy &&
     !qualityOpen &&
-    !exporting;
+    !exporting &&
+    !musicOpen &&
+    !recordingVoice;
+
+  useEffect(() => {
+    if (
+      !isTemplate ||
+      template?.renderMode === 'layered' ||
+      !templatePreviewPlaying ||
+      !templateProject ||
+      !template
+    ) {
+      return;
+    }
+    const duration = Math.max(
+      templateTimelineDuration(
+        templateProject,
+        template.videoSlotCount ?? 1,
+        editor.picture.photoTime || TEMPLATE_PHOTO_TIME,
+      ),
+      15,
+    );
+    const id = setInterval(() => {
+      setClassicTime(current => {
+        const next = current + 0.25;
+        return next >= duration ? 0 : next;
+      });
+    }, 250);
+    return () => clearInterval(id);
+  }, [
+    editor.picture.photoTime,
+    isTemplate,
+    template,
+    templatePreviewPlaying,
+    templateProject,
+  ]);
+
+  const headlineText = isTemplate
+    ? templateProject?.headlines.main.text ?? ''
+    : editor.headlines.top.map(h => h.text).join('\n');
+  const tickerText = isTemplate
+    ? templateProject?.ticker.messages.map(m => m.text).join('\n') ?? ''
+    : editor.headlines.bottom.map(h => h.text).join('\n');
+
+  const applyNewsPatch = (patch: Parameters<typeof setNews>[0]) => {
+    dispatch(setNews(patch));
+    if (!isTemplate || !templateProject) {
+      return;
+    }
+    const next = {...news, ...patch};
+    patchTemplateProject({
+      headlines: {
+        ...templateProject.headlines,
+        location: {
+          ...templateProject.headlines.location,
+          text: next.locationText || templateProject.headlines.location.text,
+          visible: next.locationEnabled,
+        },
+        secondary: {
+          ...templateProject.headlines.secondary,
+          text: next.labelRight || templateProject.headlines.secondary.text,
+        },
+      },
+      ticker: {
+        ...templateProject.ticker,
+        visible: next.scrollerEnabled,
+        speed: next.scrollerSpeed,
+      },
+      graphics: {
+        ...templateProject.graphics,
+        breakingText: next.labelLeft || templateProject.graphics.breakingText,
+        showBreakingBanner: next.showTopLabel !== false,
+      },
+      logo: next.reporterPhotoUri
+        ? {
+            ...templateProject.logo,
+            uri: next.reporterPhotoUri,
+            localPath: next.reporterPhotoUri,
+            visible: next.reporterEnabled,
+          }
+        : templateProject.logo,
+    });
+  };
+
+  const importMusic = async () => {
+    setMusicOpen(false);
+    const picked = await pickMusicFromFiles();
+    if (picked) {
+      dispatch(setAudio({musicUri: picked.uri, musicName: picked.name}));
+    }
+  };
+
+  const attachAudio = (
+    picked: {uri: string; name: string},
+    source: 'record' | 'file',
+  ) => {
+    dispatch(
+      setAudio({
+        attachedUri: picked.uri,
+        attachedName: picked.name,
+        attachedSource: source,
+      }),
+    );
+  };
+
+  const onRecordVoice = async () => {
+    if (recordBusy) {
+      return;
+    }
+    setRecordBusy(true);
+    try {
+      if (!recordingVoice) {
+        dispatch(setIsPlaying(false));
+        setStudioPlaying(false);
+        await startVoiceRecording();
+        recordStartedAt.current = Date.now();
+        setRecordSeconds(0);
+        setRecordingVoice(true);
+        return;
+      }
+      const recorded = await stopVoiceRecording();
+      setRecordingVoice(false);
+      recordStartedAt.current = null;
+      attachAudio(recorded, 'record');
+    } catch (e) {
+      setRecordingVoice(false);
+      recordStartedAt.current = null;
+      Alert.alert(
+        recordingVoice ? 'Could not save recording' : 'Could not start recording',
+        e instanceof Error ? e.message : 'Please try again.',
+      );
+    } finally {
+      setRecordBusy(false);
+    }
+  };
+
+  const onPickAudioFile = async () => {
+    if (recordingVoice || recordBusy) {
+      return;
+    }
+    const picked = await pickAudioFromFiles();
+    if (picked) {
+      attachAudio(picked, 'file');
+    }
+  };
 
   return (
     <KeyboardAvoidingView
@@ -568,8 +747,9 @@ export function FrameEditorScreen() {
       <View
         style={[
           styles.screen,
-          {paddingTop: insets.top, paddingBottom: insets.bottom},
+          {paddingTop: insets.top},
         ]}>
+        {studioChrome ? (
         <View style={styles.topBar}>
           <Pressable onPress={onNewVideo} hitSlop={10} style={styles.topSide}>
             <Text style={styles.topMuted}>New</Text>
@@ -582,7 +762,11 @@ export function FrameEditorScreen() {
             <Text style={styles.exportPillText}>Export</Text>
           </Pressable>
         </View>
+        ) : (
+          <View style={styles.studioPad} />
+        )}
 
+        {studioChrome ? (
         <View style={styles.toolsRow}>
           <Pressable
             style={styles.frameBtn}
@@ -632,6 +816,7 @@ export function FrameEditorScreen() {
             </Pressable>
           )}
         </View>
+        ) : null}
 
         <View style={styles.playerWrap}>
           {isTemplate ? (
@@ -642,8 +827,23 @@ export function FrameEditorScreen() {
                   project={templateProject}
                   width={previewMaxWidth}
                   playing={templatePreviewPlaying}
-                  onPlayingChange={playing => dispatch(setIsPlaying(playing))}
+                  onPlayingChange={playing => {
+                    dispatch(setIsPlaying(playing));
+                    setStudioPlaying(playing);
+                    if (playing) {
+                      setAudioCue({id: Date.now(), kind: 'boom'});
+                    }
+                  }}
                   muted={false}
+                  clipVolume={
+                    audio.clipsVolume * audio.anchorsVolume
+                  }
+                  bytesVolume={audio.bytesVolume}
+                  headlineSeconds={editor.headlineSeconds}
+                  headlineMotion={news.headlineMotion}
+                  news={news}
+                  onNewsChange={applyNewsPatch}
+                  photoTime={editor.picture.photoTime || TEMPLATE_PHOTO_TIME}
                   autoPlay
                   interactive
                   activeSlot={editor.activeSlot}
@@ -658,6 +858,13 @@ export function FrameEditorScreen() {
                     width={previewMaxWidth}
                     playing={templatePreviewPlaying}
                     muted={false}
+                    clipVolume={
+                      audio.clipsVolume * audio.anchorsVolume
+                    }
+                    bytesVolume={audio.bytesVolume}
+                    headlineSeconds={editor.headlineSeconds}
+                    previewTime={classicTime}
+                    photoTime={editor.picture.photoTime || TEMPLATE_PHOTO_TIME}
                     interactive
                     activeSlot={editor.activeSlot}
                     selectedSection={editor.selectedSection}
@@ -668,12 +875,21 @@ export function FrameEditorScreen() {
                       playing={templatePreviewPlaying}
                       time={classicTime}
                       duration={Math.max(
-                        templateProject.video?.duration ?? 15,
+                        templateTimelineDuration(
+                          templateProject,
+                          template.videoSlotCount ?? 1,
+                          editor.picture.photoTime || TEMPLATE_PHOTO_TIME,
+                        ),
                         15,
                       )}
-                      onTogglePlay={() =>
-                        dispatch(setIsPlaying(!isPlaying))
-                      }
+                      onTogglePlay={() => {
+                        const next = !isPlaying;
+                        dispatch(setIsPlaying(next));
+                        setStudioPlaying(next);
+                        if (next) {
+                          setAudioCue({id: Date.now(), kind: 'boom'});
+                        }
+                      }}
                       onSeek={setClassicTime}
                       onSeekEnd={setClassicTime}
                     />
@@ -699,68 +915,143 @@ export function FrameEditorScreen() {
               onSlotPress={onSlotPress}
               onClipDuration={onClipDuration}
               selectedSection={editor.selectedSection}
-              onHeadlinePress={() => dispatch(setSelectedSection('headline'))}
+              onHeadlinePress={position => {
+                const ticker = position === 'bottom';
+                dispatch(setSelectedSection(ticker ? 'ticker' : 'headline'));
+                setActiveTab('news');
+                navigation.navigate('NewsTextEditor', {
+                  focus: ticker ? 'ticker' : 'headline',
+                });
+              }}
+              clipVolume={audio.clipsVolume * audio.anchorsVolume}
+              bytesVolume={audio.bytesVolume}
+              headlineMotion={news.headlineMotion}
+              news={news}
+              onNewsChange={applyNewsPatch}
+              onPlayingChange={setStudioPlaying}
+              onAudioCue={kind => setAudioCue({id: Date.now(), kind})}
               forcePaused={
                 qualityOpen ||
                 framePickerOpen ||
                 exporting ||
                 addSlot !== null ||
-                busy
+                busy ||
+                musicOpen ||
+                recordingVoice
               }
             />
           )}
         </View>
 
-        <Text style={styles.editHint}>
-          Tap a section on the frame to edit ·{' '}
-          {SECTION_LABEL[editor.selectedSection]}
-        </Text>
+        {activeTab === 'video' ? (
+          <Text style={styles.editHint}>
+            Tap a section on the frame to edit ·{' '}
+            {SECTION_LABEL[editor.selectedSection]}
+          </Text>
+        ) : null}
 
         <ScrollView
           style={styles.scroll}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}>
-          {isTemplate && template && templateProject ? (
+          {activeTab === 'audio' ? (
+            <AudioPanel
+              audio={audio}
+              recording={recordingVoice}
+              recordSeconds={recordSeconds}
+              recordBusy={recordBusy}
+              onChange={patch => dispatch(setAudio(patch))}
+              onRecord={onRecordVoice}
+              onPickFile={onPickAudioFile}
+              onRemoveAttached={() =>
+                dispatch(
+                  setAudio({
+                    attachedUri: null,
+                    attachedName: '',
+                    attachedSource: null,
+                  }),
+                )
+              }
+              onAddMusic={() => setMusicOpen(true)}
+              onPickNewsMusic={() => setMusicOpen(true)}
+              onRemoveMusic={() =>
+                dispatch(setAudio({musicUri: null, musicName: ''}))
+              }
+            />
+          ) : activeTab === 'news' ? (
+            <NewsPanel
+              headlineText={headlineText}
+              tickerText={tickerText}
+              news={news}
+              headlineSeconds={editor.headlineSeconds}
+              onOpenEditor={focus =>
+                navigation.navigate('NewsTextEditor', {focus})
+              }
+              onNewsChange={applyNewsPatch}
+              onSecondsChange={sec => dispatch(setHeadlineSeconds(sec))}
+            />
+          ) : isTemplate && template && templateProject ? (
             <>
               {editor.selectedSection === 'video' ? (
                 <>
-                  <Text style={styles.sectionLabel}>Video slots</Text>
+                  <Text style={styles.sectionLabel}>Timeline clips</Text>
                   {Array.from(
                     {length: template.videoSlotCount ?? 1},
-                    (_, slot) => {
-                      const media =
-                        templateProject.slotVideos?.[slot] ??
-                        (slot === 0 ? templateProject.video : null);
-                      return (
-                        <Pressable
-                          key={`tpl_slot_${slot}`}
-                          onPress={() => onTemplateSlotPress(slot)}
-                          style={[
-                            styles.slotCard,
-                            editor.activeSlot === slot && styles.slotCardActive,
-                          ]}>
-                          <Text style={styles.slotTitle}>
-                            {(template.videoSlotCount ?? 1) > 1
-                              ? `Video ${slot + 1}`
-                              : 'Video'}
-                          </Text>
-                          <Text style={styles.slotSub} numberOfLines={1}>
-                            {media?.fileName ?? 'Tap to add media'}
-                          </Text>
-                          <Pressable
-                            style={styles.slotAdd}
-                            onPress={() => {
-                              dispatch(setActiveSlot(slot));
-                              setAddSlot(slot);
-                            }}>
-                            <Text style={styles.slotAddText}>
-                              {media ? 'Replace' : 'Add media'}
-                            </Text>
-                          </Pressable>
-                        </Pressable>
-                      );
-                    },
+                    (_, slot) => (
+                      <SlotClipsCard
+                        key={`tpl_slot_${slot}`}
+                        slotIndex={slot}
+                        slotCount={template.videoSlotCount ?? 1}
+                        clips={slotClipsOf(templateProject, slot)}
+                        photoTime={
+                          editor.picture.photoTime || TEMPLATE_PHOTO_TIME
+                        }
+                        active={
+                          editor.selectedSection === 'video' &&
+                          editor.activeSlot === slot
+                        }
+                        onActivate={() => {
+                          dispatch(setActiveSlot(slot));
+                          dispatch(setSelectedSection('video'));
+                        }}
+                        onAdd={() => {
+                          dispatch(setActiveSlot(slot));
+                          dispatch(setSelectedSection('video'));
+                          setAddSlot(slot);
+                        }}
+                        onRemove={clipId =>
+                          patchTemplateSlotClips(
+                            slot,
+                            slotClipsOf(templateProject, slot).filter(
+                              clip => clip.id !== clipId,
+                            ),
+                          )
+                        }
+                        onMove={(clipId, direction) => {
+                          const list = [...slotClipsOf(templateProject, slot)];
+                          const from = list.findIndex(c => c.id === clipId);
+                          const to = from + direction;
+                          if (from < 0 || to < 0 || to >= list.length) {
+                            return;
+                          }
+                          const [item] = list.splice(from, 1);
+                          list.splice(to, 0, item);
+                          patchTemplateSlotClips(slot, list);
+                        }}
+                        onClear={() => patchTemplateSlotClips(slot, [])}
+                        onToggleMute={clipId =>
+                          patchTemplateSlotClips(
+                            slot,
+                            slotClipsOf(templateProject, slot).map(clip =>
+                              clip.id === clipId
+                                ? {...clip, muted: !clip.muted}
+                                : clip,
+                            ),
+                          )
+                        }
+                      />
+                    ),
                   )}
                   <View style={styles.panelCard}>
                     <EditorPanels
@@ -837,6 +1128,7 @@ export function FrameEditorScreen() {
                     dispatch(moveClip({slot, clipId, direction}))
                   }
                   onClear={() => dispatch(clearSlot(slot))}
+                  onToggleMute={clipId => dispatch(toggleClipMute({clipId}))}
                 />
               ))}
 
@@ -889,22 +1181,46 @@ export function FrameEditorScreen() {
           <View style={{height: 24}} />
         </ScrollView>
 
-        <View style={styles.actionBar}>
-          {/* Preview button commented out
-          <Pressable
-            style={[styles.actionBtn, styles.previewBtn]}
-            onPress={openExport}>
-            <Text style={styles.previewBtnText}>▶  Preview</Text>
-          </Pressable>
-          */}
-          <Pressable
-            style={[styles.actionBtn, styles.exportBtn]}
-            onPress={openExport}>
-            <Text style={styles.exportBtnText}>
-              {exporting ? 'Exporting…' : 'Export video'}
-            </Text>
-          </Pressable>
+        {activeTab === 'video' ? (
+          <View style={styles.actionBar}>
+            <Pressable
+              style={[styles.actionBtn, styles.exportBtn]}
+              onPress={openExport}>
+              <Text style={styles.exportBtnText}>
+                {exporting ? 'Exporting…' : 'Export video'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <View style={{paddingBottom: insets.bottom}}>
+          <StudioTabBar active={activeTab} onChange={setActiveTab} />
         </View>
+
+        <StudioAudioLayer
+          playing={
+            (isTemplate ? templatePreviewPlaying : studioPlaying) &&
+            !qualityOpen &&
+            !exporting &&
+            !recordingVoice
+          }
+          audio={audio}
+          whooshUri={sounds?.whoosh ?? ''}
+          boomUri={sounds?.boom ?? ''}
+          cue={audioCue}
+        />
+
+        <MusicPickerSheet
+          visible={musicOpen}
+          selectedUri={audio.musicUri}
+          trackUris={sounds?.tracks ?? {}}
+          onSelectBuiltin={(_id, name, uri) => {
+            dispatch(setAudio({musicUri: uri, musicName: name}));
+            setMusicOpen(false);
+          }}
+          onImport={importMusic}
+          onClose={() => setMusicOpen(false)}
+        />
 
         <FramePickerSheet
           visible={framePickerOpen}
@@ -1129,6 +1445,9 @@ const styles = StyleSheet.create({
   loadingFrame: {
     color: Colors.textMuted,
     paddingVertical: 40,
+  },
+  studioPad: {
+    height: 8,
   },
   scroll: {
     flex: 1,

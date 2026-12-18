@@ -13,4 +13,5 @@ export const AppPaths = {
   exports: 'NewsEditor/Exports',
   thumbnails: 'NewsEditor/Thumbnails',
   overlays: 'NewsEditor/Overlays',
+  audio: 'NewsEditor/Audio',
 } as const;

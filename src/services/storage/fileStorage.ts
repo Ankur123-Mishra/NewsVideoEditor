@@ -20,6 +20,7 @@ export async function ensureAppFolders(): Promise<void> {
     AppPaths.exports,
     AppPaths.thumbnails,
     AppPaths.overlays,
+    AppPaths.audio,
   ];
   for (const folder of folders) {
     const path = join(root, folder);
@@ -44,11 +45,12 @@ function extensionFromUri(uri: string, fallback: string): string {
 
 export async function persistMediaFile(
   sourceUri: string,
-  kind: 'videos' | 'logos' | 'exports' | 'thumbnails' | 'overlays',
+  kind: 'videos' | 'logos' | 'exports' | 'thumbnails' | 'overlays' | 'audio',
   preferredExt?: string,
 ): Promise<string> {
   await ensureAppFolders();
-  const ext = preferredExt ?? extensionFromUri(sourceUri, kind === 'logos' ? 'png' : 'mp4');
+  const fallback = kind === 'logos' ? 'png' : kind === 'audio' ? 'mp3' : 'mp4';
+  const ext = preferredExt ?? extensionFromUri(sourceUri, fallback);
   const fileName = `${createId(kind)}.${ext}`;
   const dest = join(getFolderPath(kind), fileName);
 
